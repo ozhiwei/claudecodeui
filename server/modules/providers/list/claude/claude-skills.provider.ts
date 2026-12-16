@@ -235,14 +235,46 @@ export class ClaudeSkillsProvider extends SkillsProvider {
     };
   }
 
+  /**
+   * A plugin.json `skills` list names the skill folders Claude Code offers, so
+   * drafts kept elsewhere under skills/ stay out; skills/<name>/SKILL.md is
+   * still read beside it. Without the list every SKILL.md under skills/ counts.
+   */
+  private async findPluginSkillFiles(installPath: string): Promise<string[]> {
+    const skillsRoot = path.join(installPath, 'skills');
+    let listed: unknown;
+    try {
+      listed = (await readJsonConfig(path.join(installPath, '.claude-plugin', 'plugin.json'))).skills;
+    } catch {
+      listed = undefined;
+    }
+    if (!Array.isArray(listed)) {
+      return findProviderSkillMarkdownFiles(skillsRoot, { recursive: true });
+    }
+
+    const files = new Set(await findProviderSkillMarkdownFiles(skillsRoot));
+    for (const entry of listed) {
+      if (typeof entry !== 'string') continue;
+      const dir = path.resolve(installPath, entry);
+      try {
+        if ((await stat(path.join(dir, 'SKILL.md'))).isFile()) {
+          files.add(path.join(dir, 'SKILL.md'));
+          continue;
+        }
+      } catch {
+        // Not a skill folder itself: read it as a folder of skills.
+      }
+      for (const file of await findProviderSkillMarkdownFiles(dir)) files.add(file);
+    }
+    return [...files].sort((left, right) => left.localeCompare(right));
+  }
+
   private async listPluginSkillMarkdowns(
     installPath: string,
     pluginId: string,
     pluginName: string,
   ): Promise<ProviderSkill[]> {
-    const skillFiles = await findProviderSkillMarkdownFiles(path.join(installPath, 'skills'), {
-      recursive: true,
-    });
+    const skillFiles = await this.findPluginSkillFiles(installPath);
     const skills: ProviderSkill[] = [];
 
     for (const skillPath of skillFiles) {
