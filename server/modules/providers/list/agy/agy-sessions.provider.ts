@@ -2,6 +2,8 @@ import { stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import Database from 'better-sqlite3';
+
 import { parseFilesInputTag, parseImagesInputTag } from '@/shared/image-attachments.js';
 import type { IProviderSessions } from '@/shared/interfaces.js';
 import type { AnyRecord, FetchHistoryOptions, FetchHistoryResult, NormalizedMessage } from '@/shared/types.js';
@@ -62,6 +64,80 @@ function readToolOutput(update: AnyRecord): string {
 function readContentText(update: AnyRecord): string {
   const content = update.content as AnyRecord | undefined;
   return content?.type === 'text' && typeof content.text === 'string' ? content.text : '';
+}
+
+const USER_INPUT_STEP_TYPE = 14;
+
+function readVarint(bytes: Uint8Array, start: number): { value: number; next: number } | null {
+  let value = 0;
+  let scale = 1;
+  for (let index = start; index < bytes.length && index < start + 10; index++) {
+    const byte = bytes[index];
+    value += (byte & 0x7f) * scale;
+    if (byte < 0x80) {
+      return { value, next: index + 1 };
+    }
+    scale *= 128;
+  }
+  return null;
+}
+
+/**
+ * Reads when each user turn was sent, oldest first, from agy's own store.
+ * The ACP replay carries no times; agy keeps them in each step's metadata,
+ * whose first field is a protobuf Timestamp. The format is agy's internal one,
+ * so anything unexpected returns null and the caller keeps its fallback.
+ */
+export function readAgyTurnTimes(conversationPath: string): number[] | null {
+  let db: Database.Database | null = null;
+  try {
+    db = new Database(conversationPath, { readonly: true, fileMustExist: true });
+    const rows = db
+      .prepare('SELECT metadata FROM steps WHERE step_type = ? ORDER BY idx')
+      .all(USER_INPUT_STEP_TYPE) as Array<{ metadata: Uint8Array | null }>;
+    const times: number[] = [];
+    for (const { metadata } of rows) {
+      // field 1 (length-delimited) holding field 1 (varint seconds) and optionally field 2 (varint nanos)
+      if (!metadata || metadata[0] !== 0x0a || metadata[2] !== 0x08) {
+        return null;
+      }
+      const seconds = readVarint(metadata, 3);
+      if (!seconds) {
+        return null;
+      }
+      const nanos = metadata[seconds.next] === 0x10 ? readVarint(metadata, seconds.next + 1)?.value ?? 0 : 0;
+      times.push(seconds.value * 1000 + Math.floor(nanos / 1_000_000));
+    }
+    return times;
+  } catch {
+    return null;
+  } finally {
+    db?.close();
+  }
+}
+
+/**
+ * Gives history rows the time their turn was sent, one millisecond apart in
+ * order. Without it every row carries the time history was read, which is later
+ * than the user's own echo of a long turn, so the chat sorted that question to
+ * the top. Leaves the rows alone unless there is exactly one time per user turn.
+ */
+export function applyAgyTurnTimes(messages: NormalizedMessage[], turnTimes: number[] | null): void {
+  const userTurns = messages.filter((message) => message.kind === 'text' && message.role === 'user').length;
+  if (!turnTimes || turnTimes.length !== userTurns) {
+    return;
+  }
+  let turn = -1;
+  let offset = 0;
+  for (const message of messages) {
+    if (message.kind === 'text' && message.role === 'user') {
+      turn++;
+      offset = 0;
+    }
+    if (turn >= 0) {
+      message.timestamp = new Date(turnTimes[turn] + offset++).toISOString();
+    }
+  }
 }
 
 function isFinished(status: unknown): boolean {
@@ -173,6 +249,7 @@ export class AgySessionsProvider implements IProviderSessions {
     });
 
     const messages = this.buildHistory(updates, appSessionId, providerSessionId);
+    applyAgyTurnTimes(messages, readAgyTurnTimes(conversationPath));
     this.historyCache.set(cacheKey, { mtimeMs, messages });
     return messages;
   }
