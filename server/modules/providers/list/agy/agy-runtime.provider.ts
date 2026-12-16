@@ -48,7 +48,6 @@ type AgyTurn = {
   appSessionId: string;
   aborted: boolean;
   streaming: boolean;
-  permissionMode: string;
   sessionSummary: unknown;
 };
 
@@ -276,7 +275,7 @@ async function runAgy(
   }
 
   const turn: AgyTurn = {
-    writer, context, appSessionId: appSessionId ?? key, aborted: false, streaming: false, permissionMode, sessionSummary: sessionName,
+    writer, context, appSessionId: appSessionId ?? key, aborted: false, streaming: false, sessionSummary: sessionName,
   };
 
   try {
