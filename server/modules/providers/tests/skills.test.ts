@@ -706,3 +706,67 @@ test('providerSkillsService rejects managed skill creation for opencode', { conc
     /does not support managed global skills/i,
   );
 });
+
+/**
+ * This test covers agy's workspace `.agents/skills` walk plus user-global
+ * `~/.gemini/config/skills` (including symlinked plugin skills) and `~/.agents/skills`.
+ */
+test('providerSkillsService lists agy project, user, and symlinked skills', { concurrency: false }, async () => {
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'llm-skills-agy-'));
+  const repoRoot = path.join(tempRoot, 'repo');
+  const workspacePath = path.join(repoRoot, 'packages', 'app');
+  await fs.mkdir(path.join(repoRoot, '.git'), { recursive: true });
+  await fs.mkdir(workspacePath, { recursive: true });
+
+  const restoreHomeDir = patchHomeDir(tempRoot);
+  try {
+    await writeSkill(
+      path.join(workspacePath, '.agents', 'skills'),
+      'agy-cwd-dir',
+      'agy-cwd',
+      'agy cwd skill',
+    );
+    await writeSkill(
+      path.join(repoRoot, '.agents', 'skills'),
+      'agy-root-dir',
+      'agy-root',
+      'agy repo root skill',
+    );
+    await writeSkill(
+      path.join(tempRoot, '.gemini', 'config', 'skills'),
+      'agy-config-dir',
+      'agy-config',
+      'agy global config skill',
+    );
+    const linkedTargetRoot = path.join(tempRoot, 'external-plugin-skills');
+    const linkedSkillPath = await writeSkill(
+      linkedTargetRoot,
+      'agy-linked-dir',
+      'agy-linked',
+      'agy symlinked skill',
+    );
+    await fs.symlink(
+      path.dirname(linkedSkillPath),
+      path.join(tempRoot, '.gemini', 'config', 'skills', 'agy-linked-dir'),
+    );
+    await writeSkill(
+      path.join(tempRoot, '.agents', 'skills'),
+      'agy-agents-user-dir',
+      'agy-agents-user',
+      'agy shared user skill',
+    );
+
+    const skills = await providerSkillsService.listProviderSkills('agy', { workspacePath });
+    const byName = new Map(skills.map((skill) => [skill.name, skill]));
+
+    assert.equal(byName.get('agy-cwd')?.scope, 'project');
+    assert.equal(byName.get('agy-root')?.scope, 'project');
+    assert.equal(byName.get('agy-config')?.scope, 'user');
+    assert.equal(byName.get('agy-linked')?.scope, 'user');
+    assert.equal(byName.get('agy-agents-user')?.scope, 'user');
+    assert.equal(byName.get('agy-linked')?.command, '/agy-linked');
+  } finally {
+    restoreHomeDir();
+    await fs.rm(tempRoot, { recursive: true, force: true });
+  }
+});

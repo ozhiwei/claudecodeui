@@ -169,7 +169,7 @@ Current skill discovery roots are:
 | Codex | `~/.agents/skills`, `~/.codex/skills/.system`, `/etc/codex/skills` | `<workspace>/.agents/skills`, `path.dirname(workspacePath)/.agents/skills`, topmost git root `.agents/skills` | `$` | Overlapping roots are deduplicated before scanning. |
 | Cursor | `~/.cursor/skills` | `<workspace>/.cursor/skills`, `<workspace>/.agents/skills` | `/` | Uses slash-style commands. |
 | OpenCode | `~/.config/opencode/skills`, `~/.claude/skills`, `~/.agents/skills` | Cwd-to-topmost-git-root `.opencode/skills`, `.claude/skills`, and `.agents/skills` | `/` | Reuses OpenCode, Claude, and Agents skill locations. Overlapping roots are deduplicated before scanning. |
-| agy | none | none | - | Not listed by the app; agy still discovers its own skills. |
+| agy | `~/.gemini/config/skills`, `~/.agents/skills` | Cwd-to-topmost-git-root `.agents/skills` | `/` | Follows symlinked skill folders; overlapping roots are deduplicated before scanning. |
 
 Command forms currently used by the providers are:
 
@@ -178,6 +178,7 @@ Command forms currently used by the providers are:
 - Codex skills: `$skill-name`
 - Cursor skills: `/skill-name`
 - OpenCode skills: `/skill-name`
+- agy skills: `/skill-name`
 
 6. Implement sessions.
 
