@@ -5,7 +5,7 @@ import path from 'node:path';
 import pty, { type IPty } from 'node-pty';
 import { WebSocket, type RawData } from 'ws';
 
-import { resolveCodexCommandLine } from '@/modules/providers/index.js';
+import { resolveAgyCommand, resolveCodexCommandLine } from '@/modules/providers/index.js';
 import { parseIncomingJsonObject, stripAnsiSequences } from '@/shared/utils.js';
 
 type ShellIncomingMessage = {
@@ -265,6 +265,14 @@ function buildShellCommand(
       return otherProgram(`opencode --session "${resumeSessionId}"`);
     }
     return otherProgram(initialCommand || 'opencode');
+  }
+
+  if (provider === 'agy') {
+    const agy = quoteShellArgument(resolveAgyCommand());
+    if (resumeSessionId) {
+      return otherProgram(`${agy} --resume "${resumeSessionId}"`);
+    }
+    return otherProgram(agy);
   }
 
   // Launching with the flag is what unlocks "bypass permissions" in the CLI's
@@ -849,7 +857,9 @@ export function handleShellConnection(
                 ? 'Codex'
                 : provider === 'opencode'
                     ? 'OpenCode'
-                  : 'Claude';
+                    : provider === 'agy'
+                      ? 'Antigravity'
+                      : 'Claude';
           welcomeMsg = hasSession && resumeSessionId
             ? `\x1b[36mResuming ${providerName} session ${resumeSessionId} in: ${projectPath}\x1b[0m\r\n`
             : `\x1b[36mStarting new ${providerName} session in: ${projectPath}\x1b[0m\r\n`;

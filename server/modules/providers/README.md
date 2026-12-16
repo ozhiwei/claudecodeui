@@ -45,6 +45,7 @@ Current provider ids in this repo are:
 - `codex`
 - `cursor`
 - `opencode`
+- `agy`
 
 Those ids are mirrored in backend unions and frontend provider constants. If
 adding a new provider, update every place that hardcodes this list.
@@ -65,7 +66,7 @@ server/modules/providers/list/<provider>/
   <provider>-session-synchronizer.provider.ts
 ```
 
-The existing provider folders are `claude`, `codex`, `cursor`, and `opencode`.
+The existing provider folders are `claude`, `codex`, `cursor`, `opencode`, and `agy`.
 
 Each provider wrapper owns its SDK/CLI runtime alongside its auth, model, and
 session facets. Runtime adapters receive registry-backed model and session
@@ -147,6 +148,7 @@ Current MCP formats in this repo are:
 | Codex | `.codex/config.toml` | `user`, `project` | `stdio`, `http` |
 | Cursor | `.cursor/mcp.json` | `user`, `project` | `stdio`, `http` |
 | OpenCode | `~/.config/opencode/opencode.json` or `<workspace>/opencode.json` (`.jsonc` is read when present) | `user`, `project` | `stdio`, `http` |
+| agy | Not managed by the app (agy reads its own `~/.gemini/config/mcp_config.json`) | none | none |
 
 5. Implement skills.
 
@@ -167,6 +169,7 @@ Current skill discovery roots are:
 | Codex | `~/.agents/skills`, `~/.codex/skills/.system`, `/etc/codex/skills` | `<workspace>/.agents/skills`, `path.dirname(workspacePath)/.agents/skills`, topmost git root `.agents/skills` | `$` | Overlapping roots are deduplicated before scanning. |
 | Cursor | `~/.cursor/skills` | `<workspace>/.cursor/skills`, `<workspace>/.agents/skills` | `/` | Uses slash-style commands. |
 | OpenCode | `~/.config/opencode/skills`, `~/.claude/skills`, `~/.agents/skills` | Cwd-to-topmost-git-root `.opencode/skills`, `.claude/skills`, and `.agents/skills` | `/` | Reuses OpenCode, Claude, and Agents skill locations. Overlapping roots are deduplicated before scanning. |
+| agy | none | none | - | Not listed by the app; agy still discovers its own skills. |
 
 Command forms currently used by the providers are:
 
@@ -212,6 +215,7 @@ Current session sync roots are:
 | Codex | `~/.codex/sessions/**/*.jsonl` | Uses `~/.codex/session_index.jsonl` for title lookup and the last `task_complete` message for a fallback title. |
 | Cursor | `~/.cursor/projects/**/*.jsonl` | Uses sibling `worker.log` to recover `workspacePath`, then derives the session title from the first user prompt. |
 | OpenCode | `~/.local/share/opencode/opencode.db` | Reads active sessions/messages/parts from OpenCode's shared SQLite database and stores `jsonl_path` as `null` so deleting one app session cannot remove the shared DB. |
+| agy | `~/.gemini/antigravity-cli/conversations/*.db` (mtime only) | The store is binary: when a conversation file changed since the last scan, titles and cwds come from ACP `session/list`, and history from a `session/load` replay. Not watched; `jsonl_path` stays `null`. |
 
 8. Register the provider.
 
@@ -381,4 +385,20 @@ alongside the implementation.
   user/project skill folders.
 - Assuming one provider's MCP config file format works for the others.
 
+## agy (Antigravity CLI)
 
+agy is driven over ACP (Agent Client Protocol: JSON-RPC 2.0, one message per
+line on the stdio of `agy acp`), so chats run on the user's Google AI
+subscription login in `~/.gemini`. `agy-acp-client.ts` is the shared client.
+
+- Runtime: one long-lived `agy acp` per app session (stopped after 30 idle
+  minutes). New chats use `session/new`, others `session/load`; model and mode
+  are applied with `session/set_model` / `session/set_mode`; stop sends
+  `session/cancel`.
+- Permissions: agy's `session/request_permission` becomes a
+  `permission_request` and is answered through `agyRuntime.permissions`.
+  `bypassPermissions` starts agy with `--dangerously-skip-permissions`;
+  `acceptEdits` and `plan` map to agy's `accept-edits` and `plan` modes.
+- The binary is `AGY_CLI_PATH`, else `~/.local/bin/agy`, else `agy` on PATH.
+- Custom models are not offered for agy: `provider_models` only accepts the
+  four original provider ids.
