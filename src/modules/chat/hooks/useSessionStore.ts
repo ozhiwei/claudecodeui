@@ -234,13 +234,18 @@ function findServerTurnRangeByOrdinal(
   return { start, end };
 }
 
-function isAssistantTextEchoedInSameTurnOnServer(
+/**
+ * True when the persisted turn this live row belongs to already holds it: the
+ * same assistant text, or — for thinking, which streams in several chunks but
+ * is stored as one row — a thinking row that contains it.
+ */
+function isEchoedInSameTurnOnServer(
   message: NormalizedMessage,
   serverMessages: NormalizedMessage[],
   realtimeMessages: NormalizedMessage[],
 ): boolean {
-  const assistantText = (message.content || '').trim();
-  if (!assistantText) {
+  const text = (message.content || '').trim();
+  if (!text) {
     return false;
   }
 
@@ -252,11 +257,13 @@ function isAssistantTextEchoedInSameTurnOnServer(
 
   return serverMessages
     .slice(turnRange.start + 1, turnRange.end)
-    .some((serverMessage) =>
-      serverMessage.kind === 'text'
-      && serverMessage.role === 'assistant'
-      && (serverMessage.content || '').trim() === assistantText,
-    );
+    .some((serverMessage) => (
+      message.kind === 'thinking'
+        ? serverMessage.kind === 'thinking' && (serverMessage.content || '').includes(text)
+        : serverMessage.kind === 'text'
+          && serverMessage.role === 'assistant'
+          && (serverMessage.content || '').trim() === text
+    ));
 }
 
 /**
@@ -311,6 +318,9 @@ function pruneRealtimeSupersededByServer(
   }
 
   const serverIds = new Set(serverMessages.map((message) => message.id));
+  // Turns are counted without the optimistic prompts the server already
+  // holds: counted too, the prompt just sent is a turn of its own, and the
+  // reply to it is looked for in a turn the server does not have.
   const reconciledRealtimeMessages = removeOptimisticUserEchoes(serverMessages, realtimeMessages);
 
   return reconciledRealtimeMessages.filter((message) => {
@@ -318,18 +328,13 @@ function pruneRealtimeSupersededByServer(
       return false;
     }
 
-    if (message.kind === 'stream_delta' || message.id === `__streaming_${message.sessionId}`) {
-      if (isAssistantTextEchoedInSameTurnOnServer(message, serverMessages, realtimeMessages)) {
-        return false;
-      }
-      return true;
-    }
-
-    if (message.kind === 'text' && message.role === 'assistant') {
-      if (isAssistantTextEchoedInSameTurnOnServer(message, serverMessages, realtimeMessages)) {
-        return false;
-      }
-      return true;
+    if (
+      message.kind === 'stream_delta'
+      || message.id === `__streaming_${message.sessionId}`
+      || message.kind === 'thinking'
+      || (message.kind === 'text' && message.role === 'assistant')
+    ) {
+      return !isEchoedInSameTurnOnServer(message, serverMessages, reconciledRealtimeMessages);
     }
 
     if (message.kind === 'text' && message.role === 'user') {
