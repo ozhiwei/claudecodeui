@@ -27,7 +27,7 @@ export function resolveAgyCommand(): string {
   return existsSync(installerPath) ? installerPath : 'agy';
 }
 
-export const AGY_CLIENT_CAPABILITIES = {
+const AGY_CLIENT_CAPABILITIES = {
   fs: { readTextFile: false, writeTextFile: false },
   terminal: false,
 };
