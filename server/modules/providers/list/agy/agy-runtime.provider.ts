@@ -129,12 +129,42 @@ function endStream(connection: AgyConnection): void {
   }
 }
 
+/**
+ * Reads agy's `usage_update` (context tokens used / window size, plus the
+ * turn's token split under `_meta.antigravity.turnUsage`) as the chat's token
+ * budget. The `used: 0` update agy sends before a turn starts yields null.
+ */
+export function readAgyTokenBudget(update: AnyRecord): AnyRecord | null {
+  const used = Number(update.used);
+  if (update.sessionUpdate !== 'usage_update' || !(used > 0)) {
+    return null;
+  }
+  const turnUsage = ((update._meta as AnyRecord | undefined)?.antigravity as AnyRecord | undefined)?.turnUsage as AnyRecord | undefined;
+  const inputTokens = Number(turnUsage?.inputTokens) || 0;
+  const outputTokens = Number(turnUsage?.outputTokens) || 0;
+  return {
+    used,
+    total: Number(update.size) || undefined,
+    inputTokens,
+    outputTokens,
+    breakdown: { input: inputTokens, output: outputTokens },
+  };
+}
+
 function handleUpdate(connection: AgyConnection, params: AnyRecord): void {
   const turn = connection.turn;
   if (!turn || turn.aborted || params.sessionId !== connection.acpSessionId) {
     return;
   }
   const update = (params.update ?? {}) as AnyRecord;
+  const tokenBudget = readAgyTokenBudget(update);
+  if (tokenBudget) {
+    // Not a chat row, so the open text block stays open.
+    turn.writer.send(createNormalizedMessage({
+      kind: 'status', text: 'token_budget', tokenBudget, sessionId: connection.acpSessionId, provider: PROVIDER,
+    }));
+    return;
+  }
   const messages = turn.context.normalizeMessage(update, connection.acpSessionId);
   for (const message of messages) {
     if (message.kind === 'stream_delta') {
