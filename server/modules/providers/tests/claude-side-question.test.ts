@@ -213,7 +213,7 @@ test('the fork resumes the session read-only with every measured option', { time
   assert.deepEqual(options.allowedTools, ['Read', 'Grep', 'Glob']);
   assert.equal(options.permissionMode, 'dontAsk');
   assert.deepEqual(options.settingSources, []);
-  assert.equal(options.maxTurns, 4);
+  assert.equal(options.maxTurns, 12);
   assert.equal(options.includePartialMessages, true);
   assert.equal(options.cwd, '/tmp/side-question-project');
   assert.equal(options.model, 'claude-opus-5');

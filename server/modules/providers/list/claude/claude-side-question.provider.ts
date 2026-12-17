@@ -28,7 +28,9 @@ const SIDE_QUESTION_TOOLS = ['Read', 'Grep', 'Glob'];
 const SIDE_QUESTION_SYSTEM_PROMPT_APPEND =
   'This is a side question asked apart from the ongoing conversation, on a read-only '
   + 'copy of it. Do not use any tool that changes anything. Answer briefly, in the '
-  + 'language the question was asked in.';
+  + 'language the question was asked in. Answer from the conversation when you can; '
+  + 'if you must look something up, only Read, Grep and Glob are available: use a few '
+  + 'of them, then answer.';
 
 /**
  * The live-tasks note placed above the question in the fork's prompt.
@@ -108,7 +110,9 @@ async function runSideQuestionQuery(
     // (SDK 0.3.165, checked in node_modules/@anthropic-ai/claude-agent-sdk).
     settingSources: [],
     strictMcpConfig: true,
-    maxTurns: 4,
+    // A code question takes several Read/Grep rounds; at 4 the fork spent
+    // every turn on tools and never answered (2026-12-17).
+    maxTurns: 12,
     includePartialMessages: true,
     cwd: request.projectPath ?? undefined,
     abortController,
