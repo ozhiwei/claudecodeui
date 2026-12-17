@@ -9,6 +9,7 @@ import type { AnyRecord } from '@/shared/types.js';
 import { normalizeProviderTimestamp, normalizeSessionName, readOptionalString } from '@/shared/utils.js';
 
 import { withAgyClient } from './agy-acp-client.js';
+import { isAgySideQuestionFork } from './agy-side-question.provider.js';
 
 const PROVIDER = 'agy' as const;
 const FALLBACK_TITLE = 'Untitled agy Session';
@@ -70,7 +71,7 @@ export class AgySessionSynchronizer implements IProviderSessionSynchronizer {
       return changed;
     }
     for (const entry of entries) {
-      if (!entry.endsWith('.db')) continue;
+      if (!entry.endsWith('.db') || isAgySideQuestionFork(entry.slice(0, -3))) continue;
       try {
         const { mtimeMs } = await stat(path.join(CONVERSATIONS_DIR, entry));
         if (mtimeMs > thresholdMs) {

@@ -31,6 +31,7 @@ import type {
 import { createCompleteMessage, createNormalizedMessage, readOptionalString } from '@/shared/utils.js';
 
 import { AgyAcpClient } from './agy-acp-client.js';
+import { askAgySideQuestion } from './agy-side-question.provider.js';
 import { mapAgyToolCall } from './agy-sessions.provider.js';
 
 const PROVIDER = 'agy';
@@ -400,6 +401,7 @@ function abortAgy(sessionId: string): boolean {
 export const agyRuntime: IProviderRuntime = {
   run: runAgy,
   abort: abortAgy,
+  askSideQuestion: askAgySideQuestion,
   permissions: {
     resolve: resolvePermission,
     listPending: listPendingPermissions,
