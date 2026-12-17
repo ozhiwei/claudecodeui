@@ -5,12 +5,16 @@
  * agy writes the copy to disk like any conversation (measured on 1.5.32:
  * `conversations/<id>.db*` plus `brain/<id>/`, and `session/list` names it),
  * so the copy is deleted once the answer is in, and the session synchronizer
- * skips it while it exists (`isAgySideQuestionFork`).
+ * skips it while it exists (`isAgySideQuestionFork`). Each copy's id is also
+ * kept in `~/.cloudcli/agy-side-question-forks.json` until it is deleted, so a
+ * copy left behind by a server that stopped mid-question is deleted on the
+ * next scan (`removeLeftoverAgySideQuestionForks`).
  *
  * agy has no read-only switch, so the copy only gets read and search tools
  * through permission prompts; every other prompt is refused. A command agy
  * runs without asking is out of reach of that.
  */
+import { readFileSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,6 +32,7 @@ import { AgyAcpClient } from './agy-acp-client.js';
 const SETUP_TIMEOUT_MS = 120_000;
 const EXIT_WAIT_MS = 5_000;
 const AGY_HOME = path.join(os.homedir(), '.gemini', 'antigravity-cli');
+const FORK_RECORD_PATH = path.join(os.homedir(), '.cloudcli', 'agy-side-question-forks.json');
 
 /** ACP tool kinds the copy may run when agy asks: look, never touch. */
 const READ_ONLY_TOOL_KINDS = new Set(['read', 'search']);
@@ -39,6 +44,31 @@ const SIDE_QUESTION_PREAMBLE =
   + 'only read and search.\n\nQuestion: ';
 
 const activeForks = new Set<string>();
+
+function readForkRecord(): string[] {
+  try {
+    const ids = JSON.parse(readFileSync(FORK_RECORD_PATH, 'utf8')) as unknown;
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeForkRecord(ids: Iterable<string>): void {
+  try {
+    writeFileSync(FORK_RECORD_PATH, JSON.stringify([...ids]));
+  } catch (error) {
+    console.warn('[agy] Could not record side-question copies:', error);
+  }
+}
+
+/** Deletes the copies a stopped server left behind; the ones still answering stay. */
+export async function removeLeftoverAgySideQuestionForks(): Promise<void> {
+  const leftovers = readForkRecord().filter((id) => !activeForks.has(id));
+  if (leftovers.length === 0) return;
+  await Promise.all(leftovers.map(deleteFork));
+  writeForkRecord(new Set([...readForkRecord()].filter((id) => !leftovers.includes(id))));
+}
 
 /** Whether a conversation id is a side-question copy that has not been deleted yet. */
 export function isAgySideQuestionFork(sessionId: string): boolean {
@@ -145,6 +175,7 @@ export async function askAgySideQuestion(
       return { status: 'error', error: 'agy did not return a copy of the session.', answer: '' };
     }
     activeForks.add(forkId);
+    writeForkRecord(new Set([...readForkRecord(), forkId]));
 
     const currentModel = readOptionalString((forked.models as AnyRecord | undefined)?.currentModelId);
     if (request.model && request.model !== currentModel) {
@@ -171,6 +202,8 @@ export async function askAgySideQuestion(
     if (forkId) {
       await deleteFork(forkId);
       activeForks.delete(forkId);
+      const deletedId = forkId;
+      writeForkRecord(readForkRecord().filter((id) => id !== deletedId));
     }
   }
 }

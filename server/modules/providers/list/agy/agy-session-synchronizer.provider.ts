@@ -9,7 +9,7 @@ import type { AnyRecord } from '@/shared/types.js';
 import { normalizeProviderTimestamp, normalizeSessionName, readOptionalString } from '@/shared/utils.js';
 
 import { withAgyClient } from './agy-acp-client.js';
-import { isAgySideQuestionFork } from './agy-side-question.provider.js';
+import { isAgySideQuestionFork, removeLeftoverAgySideQuestionForks } from './agy-side-question.provider.js';
 
 const PROVIDER = 'agy' as const;
 const FALLBACK_TITLE = 'Untitled agy Session';
@@ -26,6 +26,7 @@ export class AgySessionSynchronizer implements IProviderSessionSynchronizer {
   private lastScanMs = 0;
 
   async synchronize(since?: Date): Promise<number> {
+    await removeLeftoverAgySideQuestionForks();
     const threshold = Math.max(since?.getTime() ?? 0, this.lastScanMs);
     const changedIds = await this.findChangedConversationIds(threshold);
     if (changedIds.size === 0) {
