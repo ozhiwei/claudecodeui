@@ -112,3 +112,18 @@ test('cost and status commands report the same resolved model as /models', async
   assert.equal((cost.data as { model: string }).model, 'haiku');
   assert.equal((status.data as { model: string }).model, 'haiku');
 });
+
+test('cost, status, and models commands keep agy provider and report Antigravity label', async () => {
+  const context = { provider: 'agy', sessionId: 'agy-session-1', model: 'gemini-4-neon-high' };
+
+  const cost = await executeCommand('/cost', context);
+  const status = await executeCommand('/status', context);
+  const models = await executeCommand('/models', context);
+
+  assert.equal((cost.data as { provider: string }).provider, 'agy');
+  assert.equal((status.data as { provider: string }).provider, 'agy');
+  const modelsData = models.data as { current: { provider: string; providerLabel: string }; available: Record<string, unknown> };
+  assert.equal(modelsData.current.provider, 'agy');
+  assert.equal(modelsData.current.providerLabel, 'Antigravity');
+  assert.deepEqual(Object.keys(modelsData.available), ['agy']);
+});
