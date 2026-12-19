@@ -93,16 +93,21 @@ function findServerEchoForLocalUser(
 }
 
 /**
- * Removes local optimistic user rows once a corresponding persisted turn is
- * available. Matches are one-to-one so repeated sends cannot claim one row.
+ * Reconciles local optimistic user rows against persisted turns, returning
+ * both the surviving realtime rows and a map from each retired `local_*` id to
+ * the persisted server user row id that claimed it.
  */
-export function removeOptimisticUserEchoes(
+export function reconcileOptimisticUserEchoes(
   serverMessages: NormalizedMessage[],
   realtimeMessages: NormalizedMessage[],
-): NormalizedMessage[] {
+): {
+  remainingRealtime: NormalizedMessage[];
+  matchedServerIdByLocalId: Map<string, string>;
+} {
   const claimedServerIds = new Set<string>();
+  const matchedServerIdByLocalId = new Map<string, string>();
 
-  return realtimeMessages.filter((message) => {
+  const remainingRealtime = realtimeMessages.filter((message) => {
     if (!message.id.startsWith('local_')) {
       return true;
     }
@@ -113,6 +118,20 @@ export function removeOptimisticUserEchoes(
     }
 
     claimedServerIds.add(serverEcho.id);
+    matchedServerIdByLocalId.set(message.id, serverEcho.id);
     return false;
   });
+
+  return { remainingRealtime, matchedServerIdByLocalId };
+}
+
+/**
+ * Removes local optimistic user rows once a corresponding persisted turn is
+ * available. Matches are one-to-one so repeated sends cannot claim one row.
+ */
+export function removeOptimisticUserEchoes(
+  serverMessages: NormalizedMessage[],
+  realtimeMessages: NormalizedMessage[],
+): NormalizedMessage[] {
+  return reconcileOptimisticUserEchoes(serverMessages, realtimeMessages).remainingRealtime;
 }

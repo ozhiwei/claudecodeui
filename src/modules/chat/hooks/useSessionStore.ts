@@ -12,7 +12,10 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { api } from '@/shared/api';
 import type { LLMProvider, NormalizedMessage } from '@/shared/types';
 import { sideQuestionStore } from '@/modules/chat/hooks/useSideQuestions';
-import { removeOptimisticUserEchoes } from '@/modules/chat/utils/sessionMessageReconciliation';
+import {
+  reconcileOptimisticUserEchoes,
+  removeOptimisticUserEchoes,
+} from '@/modules/chat/utils/sessionMessageReconciliation';
 import { serverNowIso } from '@/shared/serverClock';
 import {
   hasReachedCachedTailTimeBoundary,
@@ -234,6 +237,9 @@ function findServerTurnRangeByOrdinal(
   return { start, end };
 }
 
+const MAX_LIVE_TURN_BRIDGE_PAGES = 10;
+const LIVE_TURN_TIME_BOUNDARY_SKEW_MS = 10_000;
+
 /**
  * True when the persisted turn this live row belongs to already holds it: the
  * same assistant text, or — for thinking, which streams in several chunks but
@@ -243,27 +249,56 @@ function isEchoedInSameTurnOnServer(
   message: NormalizedMessage,
   serverMessages: NormalizedMessage[],
   realtimeMessages: NormalizedMessage[],
+  anchoredTurnOrdinal?: number,
 ): boolean {
   const text = (message.content || '').trim();
   if (!text) {
     return false;
   }
 
-  const turnOrdinal = getUserTurnOrdinalBefore(message, serverMessages, realtimeMessages);
+  const turnOrdinal = anchoredTurnOrdinal ?? getUserTurnOrdinalBefore(message, serverMessages, realtimeMessages);
   const turnRange = findServerTurnRangeByOrdinal(serverMessages, turnOrdinal);
-  if (!turnRange) {
-    return false;
+  let candidates: NormalizedMessage[];
+  if (turnRange) {
+    candidates = serverMessages.slice(turnRange.start + 1, turnRange.end);
+  } else {
+    // When `serverMessages` is a paginated tail that starts mid-turn (no user
+    // row in this window), still match against it unless a newer unpersisted
+    // user prompt sits between the server tail and `message`.
+    const hasServerUserRow = serverMessages.some(
+      (serverMessage) => serverMessage.kind === 'text' && serverMessage.role === 'user',
+    );
+    if (hasServerUserRow || serverMessages.length === 0) {
+      return false;
+    }
+    const newestServerTime = serverMessages.reduce(
+      (newest, serverMessage) => Math.max(newest, readMessageTime(serverMessage) ?? 0),
+      0,
+    );
+    const messageTime = readMessageTime(message);
+    const hasNewerLocalUserBefore = realtimeMessages.some((candidate) => {
+      if (candidate.kind !== 'text' || candidate.role !== 'user') {
+        return false;
+      }
+      const candidateTime = readMessageTime(candidate);
+      if (candidateTime === null || candidateTime <= newestServerTime) {
+        return false;
+      }
+      return messageTime === null || candidateTime <= messageTime;
+    });
+    if (hasNewerLocalUserBefore) {
+      return false;
+    }
+    candidates = serverMessages;
   }
 
-  return serverMessages
-    .slice(turnRange.start + 1, turnRange.end)
-    .some((serverMessage) => (
-      message.kind === 'thinking'
-        ? serverMessage.kind === 'thinking' && (serverMessage.content || '').includes(text)
-        : serverMessage.kind === 'text'
-          && serverMessage.role === 'assistant'
-          && (serverMessage.content || '').trim() === text
-    ));
+  return candidates.some((serverMessage) => (
+    message.kind === 'thinking'
+      ? serverMessage.kind === 'thinking' && (serverMessage.content || '').includes(text)
+      : serverMessage.kind === 'text'
+        && serverMessage.role === 'assistant'
+        && (serverMessage.content || '').trim() === text
+  ));
 }
 
 /**
@@ -321,7 +356,35 @@ function pruneRealtimeSupersededByServer(
   // Turns are counted without the optimistic prompts the server already
   // holds: counted too, the prompt just sent is a turn of its own, and the
   // reply to it is looked for in a turn the server does not have.
-  const reconciledRealtimeMessages = removeOptimisticUserEchoes(serverMessages, realtimeMessages);
+  const {
+    remainingRealtime: reconciledRealtimeMessages,
+    matchedServerIdByLocalId,
+  } = reconcileOptimisticUserEchoes(serverMessages, realtimeMessages);
+
+  // Anchor realtime rows that followed a reconciled local user prompt directly
+  // to that prompt's persisted turn ordinal so clock skew or fallback server
+  // timestamps cannot misassign the reply to an earlier turn.
+  const serverTurnOrdinalById = new Map<string, number>();
+  let serverUserOrdinal = 0;
+  for (const serverMessage of serverMessages) {
+    if (serverMessage.kind === 'text' && serverMessage.role === 'user') {
+      serverTurnOrdinalById.set(serverMessage.id, serverUserOrdinal++);
+    }
+  }
+  const anchoredTurnOrdinalByRealtimeId = new Map<string, number>();
+  let currentAnchoredTurn: number | null = null;
+  for (const liveMessage of realtimeMessages) {
+    if (liveMessage.kind === 'text' && liveMessage.role === 'user') {
+      const matchedServerId = matchedServerIdByLocalId.get(liveMessage.id);
+      currentAnchoredTurn = matchedServerId !== undefined
+        ? (serverTurnOrdinalById.get(matchedServerId) ?? null)
+        : null;
+      continue;
+    }
+    if (currentAnchoredTurn !== null) {
+      anchoredTurnOrdinalByRealtimeId.set(liveMessage.id, currentAnchoredTurn);
+    }
+  }
 
   return reconciledRealtimeMessages.filter((message) => {
     if (serverIds.has(message.id)) {
@@ -334,7 +397,12 @@ function pruneRealtimeSupersededByServer(
       || message.kind === 'thinking'
       || (message.kind === 'text' && message.role === 'assistant')
     ) {
-      return !isEchoedInSameTurnOnServer(message, serverMessages, reconciledRealtimeMessages);
+      return !isEchoedInSameTurnOnServer(
+        message,
+        serverMessages,
+        reconciledRealtimeMessages,
+        anchoredTurnOrdinalByRealtimeId.get(message.id),
+      );
     }
 
     if (message.kind === 'text' && message.role === 'user') {
@@ -343,6 +411,18 @@ function pruneRealtimeSupersededByServer(
 
     if (message.kind === 'tool_use' && message.toolId) {
       if (serverMessages.some((serverMessage) => serverMessage.kind === 'tool_use' && serverMessage.toolId === message.toolId)) {
+        return false;
+      }
+    }
+
+    if (message.kind === 'tool_result' && message.toolId) {
+      if (serverMessages.some((serverMessage) => (
+        serverMessage.toolId === message.toolId
+        && (
+          serverMessage.kind === 'tool_result'
+          || (serverMessage.kind === 'tool_use' && Boolean(serverMessage.toolResult))
+        )
+      ))) {
         return false;
       }
     }
@@ -460,8 +540,80 @@ async function refreshLatestSlotFromServer(
     nextServerMessages = latestPage.messages;
     nextHasMore = false;
   } else if (previousServerMessages.length === 0) {
-    nextServerMessages = latestPage.messages;
-    nextHasMore = true;
+    if (slot.realtimeMessages.length === 0) {
+      nextServerMessages = latestPage.messages;
+      nextHasMore = true;
+    } else {
+      // A brand-new session (or one whose first page was not cached yet) whose
+      // live turn exceeded one page still needs the rest of that turn so
+      // persisted rows cleanly supersede the live ones instead of leaving the
+      // earlier half of the turn stranded in `realtimeMessages`.
+      let fetchedWindow = latestPage.messages;
+      let oldestFetchedPage = latestPage;
+      const earliestLocalUser = slot.realtimeMessages.find(
+        (message) => message.kind === 'text' && message.role === 'user',
+      );
+      const earliestLocalUserTime = earliestLocalUser ? readMessageTime(earliestLocalUser) : null;
+      const coversLiveTurn = (window: NormalizedMessage[]): boolean => {
+        if (earliestLocalUser) {
+          if (removeOptimisticUserEchoes(window, [earliestLocalUser]).length === 0) {
+            return true;
+          }
+          const windowOldestTime = window[0] ? readMessageTime(window[0]) : null;
+          if (
+            earliestLocalUserTime !== null
+            && windowOldestTime !== null
+            && windowOldestTime < earliestLocalUserTime - LIVE_TURN_TIME_BOUNDARY_SKEW_MS
+          ) {
+            return true;
+          }
+          return false;
+        }
+        return window.some((message) => message.kind === 'text' && message.role === 'user');
+      };
+
+      let bridgeAborted = false;
+      for (
+        let pageCount = 0;
+        pageCount < MAX_LIVE_TURN_BRIDGE_PAGES
+        && oldestFetchedPage.hasMore
+        && !coversLiveTurn(fetchedWindow);
+        pageCount++
+      ) {
+        if (!canRequest()) {
+          return { applied: false, changed: false, deferred: true };
+        }
+        const bridgePage = await requestSessionHistoryPage(sessionId, {
+          limit,
+          offset: fetchedWindow.length,
+        });
+        if (bridgePage.total !== latestPage.total) {
+          console.warn(`[SessionStore] History changed while bridging initial turn ${sessionId}; retaining cached state.`);
+          bridgeAborted = true;
+          break;
+        }
+        if (bridgePage.messages.length === 0) {
+          break;
+        }
+        const bridgeMerge = mergeOlderServerPage(fetchedWindow, bridgePage.messages);
+        if (
+          bridgeMerge.overlapLength > 0
+          || !olderPagePrecedesCachedHistory(bridgePage.messages, fetchedWindow)
+        ) {
+          console.warn(`[SessionStore] History shifted while bridging initial turn ${sessionId}; retaining cached state.`);
+          bridgeAborted = true;
+          break;
+        }
+        fetchedWindow = bridgeMerge.messages;
+        oldestFetchedPage = bridgePage;
+      }
+
+      if (bridgeAborted) {
+        return { applied: false, changed: false, deferred: false };
+      }
+      nextServerMessages = fetchedWindow;
+      nextHasMore = oldestFetchedPage.hasMore;
+    }
   } else {
     let fetchedWindow = latestPage.messages;
     let oldestFetchedPage = latestPage;
@@ -696,6 +848,10 @@ export function useSessionStore() {
           slot.hasMore = data.hasMore;
           slot.total = data.total;
           slot.offset = slot.serverMessages.length;
+          slot.realtimeMessages = pruneRealtimeSupersededByServer(
+            slot.serverMessages,
+            slot.realtimeMessages,
+          );
           prependedCount = olderMerge.prependedCount;
           if (data.tokenUsage !== undefined) {
             slot.tokenUsage = data.tokenUsage;
@@ -768,9 +924,25 @@ export function useSessionStore() {
       msg.sessionId === sessionId
         ? msg
         : { ...msg, sessionId };
-    let updated = [...slot.realtimeMessages, normalizedMessage];
-    if (updated.length > MAX_REALTIME_MESSAGES) {
-      updated = updated.slice(-MAX_REALTIME_MESSAGES);
+    const previous = slot.realtimeMessages[slot.realtimeMessages.length - 1];
+    let updated: NormalizedMessage[];
+    if (
+      normalizedMessage.kind === 'thinking'
+      && previous?.kind === 'thinking'
+      && previous.provider === normalizedMessage.provider
+      && previous.parentToolUseId === normalizedMessage.parentToolUseId
+      && previous.id !== normalizedMessage.id
+    ) {
+      updated = [...slot.realtimeMessages];
+      updated[updated.length - 1] = {
+        ...previous,
+        content: `${previous.content ?? ''}${normalizedMessage.content ?? ''}`,
+      };
+    } else {
+      updated = [...slot.realtimeMessages, normalizedMessage];
+      if (updated.length > MAX_REALTIME_MESSAGES) {
+        updated = updated.slice(-MAX_REALTIME_MESSAGES);
+      }
     }
     slot.realtimeMessages = updated;
     recomputeMergedIfNeeded(slot);

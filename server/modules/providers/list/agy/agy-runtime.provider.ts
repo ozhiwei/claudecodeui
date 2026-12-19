@@ -32,7 +32,8 @@ import { createCompleteMessage, createNormalizedMessage, readOptionalString } fr
 
 import { AgyAcpClient } from './agy-acp-client.js';
 import { askAgySideQuestion } from './agy-side-question.provider.js';
-import { mapAgyToolCall } from './agy-sessions.provider.js';
+import { createAgyTurnBuffer, mapAgyToolCall } from './agy-sessions.provider.js';
+import type { AgyTurnBuffer } from './agy-sessions.provider.js';
 
 const PROVIDER = 'agy';
 /** An idle agy process is stopped after this long; the next turn reloads the session. */
@@ -48,7 +49,7 @@ type AgyTurn = {
   context: ProviderRuntimeContext;
   appSessionId: string;
   aborted: boolean;
-  streaming: boolean;
+  buffer: AgyTurnBuffer | null;
   sessionSummary: unknown;
 };
 
@@ -121,12 +122,14 @@ function cancelApprovals(connection: AgyConnection, reason: string): void {
   }
 }
 
-/** Closes the streamed text block so the next row starts a new bubble. */
-function endStream(connection: AgyConnection): void {
+/** Flushes any buffered thinking/assistant text block as one complete row. */
+function flushTurnBuffer(connection: AgyConnection): void {
   const turn = connection.turn;
-  if (turn?.streaming) {
-    turn.streaming = false;
-    turn.writer.send(createNormalizedMessage({ kind: 'stream_end', sessionId: connection.acpSessionId, provider: PROVIDER }));
+  if (!turn?.buffer) {
+    return;
+  }
+  for (const message of turn.buffer.flush()) {
+    turn.writer.send(message);
   }
 }
 
@@ -166,13 +169,11 @@ function handleUpdate(connection: AgyConnection, params: AnyRecord): void {
     }));
     return;
   }
-  const messages = turn.context.normalizeMessage(update, connection.acpSessionId);
-  for (const message of messages) {
-    if (message.kind === 'stream_delta') {
-      turn.streaming = true;
-    } else {
-      endStream(connection);
-    }
+  if (!connection.acpSessionId) {
+    return;
+  }
+  const buffer = turn.buffer ?? (turn.buffer = createAgyTurnBuffer(connection.acpSessionId));
+  for (const message of buffer.push(update)) {
     turn.writer.send(message);
   }
 }
@@ -198,7 +199,7 @@ function handlePermissionRequest(connection: AgyConnection, rpcId: string | numb
     receivedAt: new Date(),
   });
 
-  endStream(connection);
+  flushTurnBuffer(connection);
   turn.writer.send(createNormalizedMessage({
     kind: 'permission_request', requestId, toolName, input: toolInput, sessionId: connection.acpSessionId, provider: PROVIDER,
   }));
@@ -306,7 +307,7 @@ async function runAgy(
   }
 
   const turn: AgyTurn = {
-    writer, context, appSessionId: appSessionId ?? key, aborted: false, streaming: false, sessionSummary: sessionName,
+    writer, context, appSessionId: appSessionId ?? key, aborted: false, buffer: null, sessionSummary: sessionName,
   };
 
   try {
@@ -353,7 +354,7 @@ async function runAgy(
       reportRunStopped({ userId, provider: PROVIDER, sessionId: turn.appSessionId, sessionName, stopReason: 'aborted' });
       return;
     }
-    endStream(connection);
+    flushTurnBuffer(connection);
     const stopReason = readOptionalString(result.stopReason) ?? 'end_turn';
     if (stopReason === 'refusal' || stopReason === 'max_tokens' || stopReason === 'max_turn_requests') {
       writer.send(createNormalizedMessage({ kind: 'error', content: `agy stopped: ${stopReason}`, sessionId: acpSessionId, provider: PROVIDER }));
@@ -368,7 +369,7 @@ async function runAgy(
     if (!(await context.isProviderInstalled())) {
       message = 'Antigravity CLI (agy) is not installed. Install it from https://antigravity.google/cli';
     }
-    if (connection) endStream(connection);
+    if (connection) flushTurnBuffer(connection);
     const sessionId = connection?.acpSessionId ?? providerSessionId;
     writer.send(createNormalizedMessage({ kind: 'error', content: message, sessionId, provider: PROVIDER }));
     writer.send(createCompleteMessage({ provider: PROVIDER, sessionId, exitCode: 1 }));
