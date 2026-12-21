@@ -16,21 +16,6 @@ import {
   readProjectSortOrder,
 } from '@/modules/sidebar/utils/sidebarStoredPreferences';
 
-
-const EXPANDED_PROJECTS_STORAGE_KEY = 'cloudcli-expanded-projects';
-
-/** Read browser-local project expansion, tolerating missing or invalid storage. */
-function readExpandedProjects(): Set<string> | null {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(EXPANDED_PROJECTS_STORAGE_KEY) ?? 'null');
-    return Array.isArray(saved)
-      ? new Set(saved.filter((id): id is string => typeof id === 'string'))
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 type ArchivedSessionsApiPayload = {
   success?: boolean;
   data?: {
@@ -74,14 +59,13 @@ type UseSidebarControllerArgs = {
   setCurrentProject: (project: Project) => void;
   setSidebarVisible: (visible: boolean) => void;
   sidebarVisible: boolean;
-  keepProjectsExpanded?: boolean;
 };
 
-/** Used by Sidebar to coordinate project navigation, expansion and session actions. */
+/** Used by Sidebar to coordinate project drill-down navigation, search and session actions. */
 export function useSidebarController({
   projects,
   selectedProject,
-  selectedSession: _selectedSession,
+  selectedSession,
   activeSessions,
   backgroundSessionIds,
   isLoading,
@@ -96,44 +80,12 @@ export function useSidebarController({
   setCurrentProject,
   setSidebarVisible,
   sidebarVisible,
-  keepProjectsExpanded = false,
 }: UseSidebarControllerArgs) {
   const paletteOps = usePaletteOps();
-  // Remember whether a saved set existed before the first persistence effect.
-  const restoredExpandedProjects = useRef<Set<string> | null>(null);
-  // Project expansion is browser-local; the opt-in preference follows the user.
-  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(() => {
-    restoredExpandedProjects.current = keepProjectsExpanded ? readExpandedProjects() : null;
-    return restoredExpandedProjects.current ?? new Set();
-  });
-  // Detect preference hydration as well as a live toggle without overwriting saved groups.
-  const previousKeepProjectsExpanded = useRef(keepProjectsExpanded);
-  // Distinguish the initial restored selection from subsequent navigation.
-  const selectionExpansion = useRef<{ seenSelection: boolean; projectId?: string }>({ seenSelection: false });
-  useEffect(() => {
-    const wasEnabled = previousKeepProjectsExpanded.current;
-    previousKeepProjectsExpanded.current = keepProjectsExpanded;
-    if (!keepProjectsExpanded) {
-      if (wasEnabled && expandedProjects.size > 1) {
-        const retainedId = selectedProject?.projectId && expandedProjects.has(selectedProject.projectId)
-          ? selectedProject.projectId
-          : [...expandedProjects][0];
-        setExpandedProjects(new Set([retainedId]));
-      }
-      return;
-    }
-    if (!wasEnabled) {
-      const saved = readExpandedProjects();
-      restoredExpandedProjects.current = saved;
-      if (saved) {
-        setExpandedProjects(saved);
-        return;
-      }
-    }
-    try {
-      localStorage.setItem(EXPANDED_PROJECTS_STORAGE_KEY, JSON.stringify([...expandedProjects]));
-    } catch { /* Keep navigation working when browser storage is unavailable. */ }
-  }, [expandedProjects, keepProjectsExpanded, selectedProject?.projectId]);
+  // Project currently drilled into under the Projects tab, or null for the top-level project list.
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const lastSyncedSessionIdRef = useRef<string | null>(null);
   // Running groups start expanded and remember manual collapses independently of Projects.
   const [collapsedRunningProjects, setCollapsedRunningProjects] = useState<Set<string>>(new Set());
   // The one rename the sidebar has open, as a single value so a project and a
@@ -205,27 +157,21 @@ export function useSidebarController({
   }, [projects]);
 
   useEffect(() => {
-    // Auto-expand only when the selected project identity changes.
-    // Depending on the full `selectedProject` object (or `selectedSession`) causes
-    // websocket-driven list refreshes to re-open projects users manually collapsed.
-    const selectedProjectId = selectedProject?.projectId;
-    if (selectionExpansion.current.projectId === selectedProjectId) return;
-    const isInitialSelection = !selectionExpansion.current.seenSelection;
-    selectionExpansion.current.projectId = selectedProjectId;
-    if (!selectedProjectId) return;
-    selectionExpansion.current.seenSelection = true;
-    // A saved set is authoritative on reload, including an intentionally empty set.
-    if (isInitialSelection && keepProjectsExpanded && restoredExpandedProjects.current !== null) return;
-
-    setExpandedProjects((prev) => {
-      if (prev.has(selectedProjectId)) {
-        return prev;
-      }
-      const next = new Set(prev);
-      next.add(selectedProjectId);
-      return next;
-    });
-  }, [selectedProject?.projectId, keepProjectsExpanded]);
+    // When a session becomes active directly (e.g. via /session/:sessionId) while
+    // on the Projects tab, drill into its owning project once per session change.
+    const nextSessionId = selectedSession?.id ?? null;
+    if (lastSyncedSessionIdRef.current === nextSessionId) {
+      return;
+    }
+    lastSyncedSessionIdRef.current = nextSessionId;
+    if (!nextSessionId || searchMode !== 'projects') {
+      return;
+    }
+    const targetProjectId = selectedSession?.__projectId ?? selectedProject?.projectId ?? null;
+    if (targetProjectId) {
+      setActiveProjectId(targetProjectId);
+    }
+  }, [searchMode, selectedProject?.projectId, selectedSession?.__projectId, selectedSession?.id]);
 
   useEffect(() => {
     if (projects.length > 0 && !isLoading) {
@@ -597,11 +543,50 @@ export function useSidebarController({
     };
   }, [debouncedSearchQuery, searchMode]);
 
-  // All sidebar state keys (expanded, starred, loading, etc.) use the DB
+  const clearConversationResults = useCallback(() => {
+    searchSeqRef.current += 1;
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close();
+      eventSourceRef.current = null;
+    }
+    setIsSearching(false);
+    setSearchProgress(null);
+    setConversationResults(null);
+  }, []);
+
+  const closeSearch = useCallback(() => {
+    setIsSearchOpen(false);
+    setSearchFilter('');
+    clearConversationResults();
+  }, [clearConversationResults]);
+
+  const toggleSearch = useCallback(() => {
+    if (isSearchOpen) {
+      closeSearch();
+    } else {
+      setIsSearchOpen(true);
+    }
+  }, [closeSearch, isSearchOpen]);
+
+  const enterProject = useCallback((projectId: string) => {
+    setSessionSelection(null);
+    setActiveProjectId(projectId);
+    setIsSearchOpen(false);
+    setSearchFilter('');
+  }, []);
+
+  const exitProject = useCallback(() => {
+    setSessionSelection(null);
+    setActiveProjectId(null);
+    setIsSearchOpen(false);
+    setSearchFilter('');
+  }, []);
+
+  // All sidebar state keys (running collapse, starred, loading, etc.) use the DB
   // `projectId` as their identifier after the migration.
   const toggleProject = useCallback(
     (projectId: string) => {
-      // Collapsing or expanding takes the ticked rows off screen, so the
+      // Leaving or collapsing a list takes the ticked rows off screen, so the
       // selection they belong to is dropped with them.
       setSessionSelection(null);
 
@@ -616,34 +601,33 @@ export function useSidebarController({
         return;
       }
 
-      setExpandedProjects((prev) => {
-        const next = keepProjectsExpanded ? new Set(prev) : new Set<string>();
-        if (prev.has(projectId)) {
-          next.delete(projectId);
-        } else {
-          next.add(projectId);
-        }
-        return next;
-      });
+      enterProject(projectId);
     },
-    [searchMode, keepProjectsExpanded],
+    [enterProject, searchMode],
   );
 
   const isProjectExpanded = useCallback(
     (projectId: string) =>
       searchMode === 'running'
         ? !collapsedRunningProjects.has(projectId)
-        : expandedProjects.has(projectId),
-    [collapsedRunningProjects, expandedProjects, searchMode],
+        : false,
+    [collapsedRunningProjects, searchMode],
   );
 
   const handleSessionClick = useCallback(
     (session: SessionWithProvider, projectId: string) => {
+      if (projectId && selectedProject?.projectId !== projectId) {
+        const targetProject = projects.find((candidate) => candidate.projectId === projectId);
+        if (targetProject) {
+          onProjectSelect(targetProject);
+          setCurrentProject(targetProject);
+        }
+      }
       // Tag the session with its owning projectId so downstream handlers
       // can correlate it with the selectedProject in the app state.
       onSessionSelect({ ...session, __projectId: projectId });
     },
-    [onSessionSelect],
+    [onProjectSelect, onSessionSelect, projects, selectedProject?.projectId, setCurrentProject],
   );
 
   const resolveProjectStarState = useCallback(
@@ -780,6 +764,14 @@ export function useSidebarController({
   const sortedProjects = useMemo(
     () => sortProjects(projectsWithResolvedStarState, projectSortOrder),
     [projectSortOrder, projectsWithResolvedStarState],
+  );
+
+  const activeProject = useMemo(
+    () =>
+      searchMode === 'projects' && activeProjectId
+        ? projectsWithResolvedStarState.find((project) => project.projectId === activeProjectId) ?? null
+        : null,
+    [activeProjectId, projectsWithResolvedStarState, searchMode],
   );
 
   const runningProjects = useMemo(() => {
@@ -1307,10 +1299,19 @@ export function useSidebarController({
   const changeSearchMode = useCallback((mode: SidebarSearchMode) => {
     setSessionSelection(null);
     setSearchMode(mode);
+    if (mode !== 'projects') {
+      setActiveProjectId(null);
+    }
   }, []);
 
   return {
     isSidebarCollapsed,
+    activeProject,
+    enterProject,
+    exitProject,
+    isSearchOpen,
+    toggleSearch,
+    closeSearch,
     isProjectExpanded,
     activeRename,
     showNewProject,
@@ -1373,16 +1374,7 @@ export function useSidebarController({
     conversationResults,
     isSearching,
     searchProgress,
-    clearConversationResults: useCallback(() => {
-      searchSeqRef.current += 1;
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-        eventSourceRef.current = null;
-      }
-      setIsSearching(false);
-      setSearchProgress(null);
-      setConversationResults(null);
-    }, []),
+    clearConversationResults,
     setSearchFilter,
     setPendingDeletion,
     setShowVersionModal,

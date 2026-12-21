@@ -67,7 +67,7 @@ const contentProps = (mode: 'projects' | 'conversations'): ComponentProps<typeof
   onArchivedSessionClick: noop, onRestoreArchivedSession: noop, onDeleteArchivedSession: noop,
   onConversationResultClick: noop, onRefresh: noop, isRefreshing: false, onCreateProject: noop,
   onCollapseSidebar: noop, updateAvailable: false, restartRequired: false, releaseInfo: null,
-  latestVersion: null, currentVersion: '1.37.4', onShowVersionModal: noop, onShowSettings: noop,
+  latestVersion: null, onShowVersionModal: noop, onShowSettings: noop,
   projectListProps: listProps, t,
 });
 const response = (sessions: RecentConversationListItem[]) => ({ ok: true, json: async () => ({ data: { sessions } }) });

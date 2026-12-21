@@ -82,6 +82,11 @@ function Sidebar({
 
   const {
     isSidebarCollapsed,
+    activeProject,
+    exitProject,
+    isSearchOpen,
+    toggleSearch,
+    closeSearch,
     isProjectExpanded,
     activeRename,
     showNewProject,
@@ -166,7 +171,6 @@ function Sidebar({
     setCurrentProject,
     setSidebarVisible: (visible) => setPreference('sidebarVisible', visible),
     sidebarVisible,
-    keepProjectsExpanded: preferences.keepProjectsExpanded,
   });
 
   useEffect(() => {
@@ -280,6 +284,11 @@ function Sidebar({
             isMobile={isMobile}
             isLoading={isLoading}
             projects={projects}
+            activeProject={activeProject}
+            onExitProject={exitProject}
+            isSearchOpen={isSearchOpen}
+            onToggleSearch={toggleSearch}
+            onCloseSearch={closeSearch}
             runningSessionsCount={runningSessionsCount}
             archivedProjects={archivedProjects}
             archivedSessions={archivedSessions}
@@ -347,7 +356,6 @@ function Sidebar({
             restartRequired={restartRequired}
             releaseInfo={releaseInfo}
             latestVersion={latestVersion}
-            currentVersion={currentVersion}
             onShowVersionModal={() => setShowVersionModal(true)}
             onShowSettings={onShowSettings}
             projectListProps={projectListProps}

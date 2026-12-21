@@ -1,15 +1,12 @@
-import { FolderPlus, Plus, RefreshCw, Search, X, PanelLeftClose } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import { ArrowLeft, FolderPlus, Plus, RefreshCw, Search, Settings, X, PanelLeftClose } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
 import { Button, Input } from '@/shared/ui';
 import { CLOUDCLI_WORDMARK_FONT_FAMILY } from '@/shared/constants';
-import { IS_PLATFORM } from '@/shared/utils';
-import type { SidebarSearchMode } from '@/shared/types';
-import GitHubStarBadge from '@/modules/sidebar/GitHubStarBadge';
+import { cn, IS_PLATFORM } from '@/shared/utils';
+import type { Project, SidebarSearchMode } from '@/shared/types';
 import SidebarModeTabs from '@/modules/sidebar/SidebarModeTabs';
-
-const MOD_KEY =
-  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
 
 type SidebarHeaderProps = {
   isPWA: boolean;
@@ -19,6 +16,11 @@ type SidebarHeaderProps = {
   runningSessionsCount: number;
   archivedSessionsCount: number;
   isArchivedSessionsLoading: boolean;
+  activeProject: Project | null;
+  onExitProject: () => void;
+  isSearchOpen: boolean;
+  onToggleSearch: () => void;
+  onCloseSearch: () => void;
   searchFilter: string;
   onSearchFilterChange: (value: string) => void;
   onClearSearchFilter: () => void;
@@ -27,6 +29,7 @@ type SidebarHeaderProps = {
   onRefresh: () => void;
   isRefreshing: boolean;
   onCreateProject: () => void;
+  onShowSettings: () => void;
   onCollapseSidebar: () => void;
   t: TFunction;
 };
@@ -50,7 +53,7 @@ function LogoBlock({ t }: { t: TFunction }) {
   );
 }
 
-/** Rendered by SidebarContent at the top of the panel for the search box, search-mode tabs, refresh and new-project actions. */
+/** Rendered by SidebarContent at the top of the panel for actions, mode tabs / project back bar, and the collapsible search box. */
 export default function SidebarHeader({
   isPWA,
   isMobile,
@@ -59,6 +62,11 @@ export default function SidebarHeader({
   runningSessionsCount,
   archivedSessionsCount,
   isArchivedSessionsLoading,
+  activeProject,
+  onExitProject,
+  isSearchOpen,
+  onToggleSearch,
+  onCloseSearch,
   searchFilter,
   onSearchFilterChange,
   onClearSearchFilter,
@@ -67,17 +75,50 @@ export default function SidebarHeader({
   onRefresh,
   isRefreshing,
   onCreateProject,
+  onShowSettings,
   onCollapseSidebar,
   t,
 }: SidebarHeaderProps) {
+  const desktopSearchInputRef = useRef<HTMLInputElement>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement>(null);
   const showSearchTools = (projectsCount > 0 || runningSessionsCount > 0 || archivedSessionsCount > 0 || isArchivedSessionsLoading) && !isLoading;
-  const searchPlaceholder = searchMode === 'conversations'
-    ? t('search.conversationsPlaceholder')
-    : searchMode === 'archived'
-      ? t('search.archivedPlaceholder', 'Search archived sessions...')
-      : searchMode === 'running'
-        ? t('search.runningPlaceholder', 'Search running sessions...')
-        : t('projects.searchPlaceholder');
+  const searchPlaceholder = activeProject
+    ? t('search.projectSessionsPlaceholder', 'Search sessions in this project...')
+    : searchMode === 'conversations'
+      ? t('search.conversationsPlaceholder')
+      : searchMode === 'archived'
+        ? t('search.archivedPlaceholder', 'Search archived sessions...')
+        : searchMode === 'running'
+          ? t('search.runningPlaceholder', 'Search running sessions...')
+          : t('projects.searchPlaceholder');
+
+  useEffect(() => {
+    if (!isSearchOpen) {
+      return;
+    }
+    const targetInput = isMobile ? mobileSearchInputRef.current : desktopSearchInputRef.current;
+    targetInput?.focus();
+  }, [isMobile, isSearchOpen, activeProject?.projectId, searchMode]);
+
+  const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      onCloseSearch();
+    }
+  };
+
+  const handleSearchCloseOrClear = () => {
+    if (searchFilter) {
+      onClearSearchFilter();
+      const targetInput = isMobile ? mobileSearchInputRef.current : desktopSearchInputRef.current;
+      targetInput?.focus();
+    } else {
+      onCloseSearch();
+    }
+  };
+
+  const backLabel = t('navigation.backToProjects', 'Back to projects');
+  const searchToggleLabel = t('tooltips.search', 'Search');
 
   return (
     <div className="flex-shrink-0">
@@ -100,6 +141,22 @@ export default function SidebarHeader({
           )}
 
           <div className="flex flex-shrink-0 items-center gap-0.5">
+            {showSearchTools && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className={cn(
+                  'h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-accent/80 hover:text-foreground',
+                  isSearchOpen && 'bg-accent text-foreground',
+                )}
+                onClick={onToggleSearch}
+                aria-expanded={isSearchOpen}
+                aria-label={searchToggleLabel}
+                title={searchToggleLabel}
+              >
+                <Search className="h-3.5 w-3.5" />
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"
@@ -127,6 +184,16 @@ export default function SidebarHeader({
               variant="ghost"
               size="sm"
               className="h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-accent/80 hover:text-foreground"
+              onClick={onShowSettings}
+              aria-label={t('actions.settings')}
+              title={t('actions.settings')}
+            >
+              <Settings className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-accent/80 hover:text-foreground"
               onClick={onCollapseSidebar}
               title={t('tooltips.hideSidebar')}
             >
@@ -135,46 +202,60 @@ export default function SidebarHeader({
           </div>
         </div>
 
-        <GitHubStarBadge />
-
-        {/* Search bar */}
-        {showSearchTools && (
+        {(activeProject || showSearchTools) && (
           <div className="mt-2.5 space-y-2">
-            {/* Search mode toggle */}
-            <SidebarModeTabs
-              searchMode={searchMode}
-              onSearchModeChange={onSearchModeChange}
-              runningSessionsCount={runningSessionsCount}
-              t={t}
-            />
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/50" />
-              <Input
-                type="text"
-                placeholder={searchPlaceholder}
-                value={searchFilter}
-                onChange={(event) => onSearchFilterChange(event.target.value)}
-                className="nav-search-input h-9 rounded-xl border-0 pl-9 pr-14 text-sm transition-all duration-200 placeholder:text-muted-foreground/40 focus-visible:ring-0 focus-visible:ring-offset-0"
-              />
-              {searchFilter ? (
+            {activeProject ? (
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 w-7 flex-shrink-0 rounded-lg p-0 text-muted-foreground hover:bg-accent/80 hover:text-foreground"
+                  onClick={onExitProject}
+                  aria-label={backLabel}
+                  title={backLabel}
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </Button>
+                <span
+                  className="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
+                  title={activeProject.displayName}
+                >
+                  {activeProject.displayName}
+                </span>
+              </div>
+            ) : (
+              showSearchTools && (
+                <SidebarModeTabs
+                  searchMode={searchMode}
+                  onSearchModeChange={onSearchModeChange}
+                  runningSessionsCount={runningSessionsCount}
+                  t={t}
+                />
+              )
+            )}
+
+            {isSearchOpen && showSearchTools && (
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/50" />
+                <Input
+                  ref={desktopSearchInputRef}
+                  type="text"
+                  placeholder={searchPlaceholder}
+                  value={searchFilter}
+                  onChange={(event) => onSearchFilterChange(event.target.value)}
+                  onKeyDown={handleSearchKeyDown}
+                  className="nav-search-input h-9 rounded-xl border-0 pl-9 pr-8 text-sm transition-all duration-200 placeholder:text-muted-foreground/40 focus-visible:ring-0 focus-visible:ring-offset-0"
+                />
                 <button
-                  onClick={onClearSearchFilter}
-                  aria-label={t('tooltips.clearSearch')}
+                  type="button"
+                  onClick={handleSearchCloseOrClear}
+                  aria-label={searchFilter ? t('tooltips.clearSearch') : t('actions.cancel')}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-0.5 hover:bg-accent"
                 >
                   <X className="h-3 w-3 text-muted-foreground" />
                 </button>
-              ) : (
-                <kbd
-                  aria-hidden
-                  title={t('tooltips.openCommandPalette')}
-                  className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 items-center gap-0.5 rounded border border-border/60 bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground md:inline-flex"
-                >
-                  {MOD_KEY}
-                  <span>K</span>
-                </kbd>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -201,50 +282,103 @@ export default function SidebarHeader({
           )}
 
           <div className="flex flex-shrink-0 gap-1.5">
+            {showSearchTools && (
+              <button
+                type="button"
+                className={cn(
+                  'flex h-8 w-8 items-center justify-center rounded-lg bg-muted/50 transition-all active:scale-95',
+                  isSearchOpen && 'bg-accent text-foreground',
+                )}
+                onClick={onToggleSearch}
+                aria-expanded={isSearchOpen}
+                aria-label={searchToggleLabel}
+                title={searchToggleLabel}
+              >
+                <Search className="h-4 w-4 text-muted-foreground" />
+              </button>
+            )}
             <button
+              type="button"
               className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted/50 transition-all active:scale-95"
               onClick={onRefresh}
               disabled={isRefreshing}
+              aria-label={t('actions.refresh')}
             >
               <RefreshCw className={`h-4 w-4 text-muted-foreground ${isRefreshing ? 'animate-spin' : ''}`} />
             </button>
             <button
+              type="button"
               className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/90 text-primary-foreground transition-all active:scale-95"
               onClick={onCreateProject}
+              aria-label={t('projects.newProject')}
             >
               <FolderPlus className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted/50 transition-all active:scale-95"
+              onClick={onShowSettings}
+              aria-label={t('actions.settings')}
+              title={t('actions.settings')}
+            >
+              <Settings className="h-4 w-4 text-muted-foreground" />
             </button>
           </div>
         </div>
 
-        {/* Mobile search */}
-        {showSearchTools && (
+        {(activeProject || showSearchTools) && (
           <div className="mt-2.5 space-y-2">
-            <SidebarModeTabs
-              searchMode={searchMode}
-              onSearchModeChange={onSearchModeChange}
-              runningSessionsCount={runningSessionsCount}
-              t={t}
-            />
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/50" />
-              <Input
-                type="text"
-                placeholder={searchPlaceholder}
-                value={searchFilter}
-                onChange={(event) => onSearchFilterChange(event.target.value)}
-                className="nav-search-input h-10 rounded-xl border-0 pl-10 pr-9 text-sm transition-all duration-200 placeholder:text-muted-foreground/40 focus-visible:ring-0 focus-visible:ring-offset-0"
-              />
-              {searchFilter && (
+            {activeProject ? (
+              <div className="flex items-center gap-2">
                 <button
-                  onClick={onClearSearchFilter}
-                  aria-label={t('tooltips.clearSearch')}
+                  type="button"
+                  className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-muted/50 text-muted-foreground transition-all active:scale-95"
+                  onClick={onExitProject}
+                  aria-label={backLabel}
+                  title={backLabel}
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+                <span
+                  className="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
+                  title={activeProject.displayName}
+                >
+                  {activeProject.displayName}
+                </span>
+              </div>
+            ) : (
+              showSearchTools && (
+                <SidebarModeTabs
+                  searchMode={searchMode}
+                  onSearchModeChange={onSearchModeChange}
+                  runningSessionsCount={runningSessionsCount}
+                  t={t}
+                />
+              )
+            )}
+
+            {isSearchOpen && showSearchTools && (
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/50" />
+                <Input
+                  ref={mobileSearchInputRef}
+                  type="text"
+                  placeholder={searchPlaceholder}
+                  value={searchFilter}
+                  onChange={(event) => onSearchFilterChange(event.target.value)}
+                  onKeyDown={handleSearchKeyDown}
+                  className="nav-search-input h-10 rounded-xl border-0 pl-10 pr-9 text-sm transition-all duration-200 placeholder:text-muted-foreground/40 focus-visible:ring-0 focus-visible:ring-offset-0"
+                />
+                <button
+                  type="button"
+                  onClick={handleSearchCloseOrClear}
+                  aria-label={searchFilter ? t('tooltips.clearSearch') : t('actions.cancel')}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 hover:bg-accent"
                 >
                   <X className="h-3.5 w-3.5 text-muted-foreground" />
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         )}
       </div>

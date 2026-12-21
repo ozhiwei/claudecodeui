@@ -1,13 +1,15 @@
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { Activity, Archive, ChevronDown, ChevronRight, Folder, MessageSquare, RotateCcw, Search, Trash2 } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
 import { LLMProviderLogo, ScrollArea } from '@/shared/ui';
+import { getPageTitle } from '@/shared/utils';
 import type { ArchivedProjectListItem, ArchivedSessionListItem, ConversationSearchResults, Project, RecentConversationListItem, ReleaseInfo, SearchProgress, SidebarProjectListProps, SidebarSearchMode } from '@/shared/types';
 import { formatCompactAge, getAllSessions } from '@/modules/sidebar/utils/sidebarProjectFormatting';
 import SidebarFooter from '@/modules/sidebar/SidebarFooter';
 import SidebarHeader from '@/modules/sidebar/SidebarHeader';
 import SidebarProjectList from '@/modules/sidebar/SidebarProjectList';
+import SidebarProjectSessions from '@/modules/sidebar/SidebarProjectSessions';
 import SidebarRecentConversations from '@/modules/sidebar/SidebarRecentConversations';
 import SidebarPinnedSessions from '@/modules/sidebar/SidebarPinnedSessions';
 import SessionPinButton from '@/modules/sidebar/SessionPinButton';
@@ -88,6 +90,11 @@ type SidebarContentProps = {
   isMobile: boolean;
   isLoading: boolean;
   projects: Project[];
+  activeProject?: Project | null;
+  onExitProject?: () => void;
+  isSearchOpen?: boolean;
+  onToggleSearch?: () => void;
+  onCloseSearch?: () => void;
   runningSessionsCount: number;
   archivedProjects: ArchivedProjectListItem[];
   archivedSessions: ArchivedSessionListItem[];
@@ -124,19 +131,23 @@ type SidebarContentProps = {
   restartRequired: boolean;
   releaseInfo: ReleaseInfo | null;
   latestVersion: string | null;
-  currentVersion: string;
   onShowVersionModal: () => void;
   onShowSettings: () => void;
   projectListProps: SidebarProjectListProps;
   t: TFunction;
 };
 
-/** Rendered by Sidebar as the expanded panel body: header, project list, conversation/archive search results, recent conversations and footer. */
+/** Rendered by Sidebar as the expanded panel body: header, project list / project sessions view, conversation/archive search results, recent conversations and conditional footer. */
 export default function SidebarContent({
   isPWA,
   isMobile,
   isLoading,
   projects,
+  activeProject = null,
+  onExitProject = () => {},
+  isSearchOpen = false,
+  onToggleSearch = () => {},
+  onCloseSearch = () => {},
   runningSessionsCount,
   archivedProjects,
   archivedSessions,
@@ -171,7 +182,6 @@ export default function SidebarContent({
   restartRequired,
   releaseInfo,
   latestVersion,
-  currentVersion,
   onShowVersionModal,
   onShowSettings,
   projectListProps,
@@ -180,6 +190,10 @@ export default function SidebarContent({
   // Keep each project's disclosure choice while the archive is filtered or reloaded.
   const [collapsedArchiveProjects, setCollapsedArchiveProjects] = useState(() => new Set<string>());
   const archiveId = useId();
+  const pageTitle = getPageTitle(projectListProps.selectedProject, projectListProps.selectedSession);
+  useEffect(() => {
+    document.title = pageTitle;
+  }, [pageTitle]);
   const showConversationSearch = searchMode === 'conversations' && searchFilter.trim().length >= 2;
   const showPinsAboveLists = (searchMode === 'projects' || searchMode === 'conversations') && !searchFilter.trim();
   const hasSearchResults = Boolean(
@@ -189,6 +203,33 @@ export default function SidebarContent({
   const groupedArchivedSessions = groupArchivedSessionsByProject(archivedSessions);
   const visibleArchivedItemsCount = archivedProjects.length + archivedSessions.length;
   const isRenamingOnMobile = isMobile && projectListProps.activeRename !== null;
+  const normalizedProjectSessionSearch = searchFilter.trim().toLowerCase();
+  const activeProjectSessions = useMemo(() => {
+    if (!activeProject) {
+      return [];
+    }
+    const allSessions = projectListProps.getProjectSessions(activeProject);
+    if (!normalizedProjectSessionSearch) {
+      return allSessions;
+    }
+    return allSessions.filter((session) => {
+      const fields = [
+        typeof session.summary === 'string' ? session.summary : '',
+        typeof session.name === 'string' ? session.name : '',
+        session.id,
+        session.__provider,
+      ];
+      return fields.some((value) => value.toLowerCase().includes(normalizedProjectSessionSearch));
+    });
+  }, [activeProject, normalizedProjectSessionSearch, projectListProps]);
+  const activeProjectSessionRename =
+    activeProject && projectListProps.activeRename?.target === 'session' && projectListProps.activeRename.projectId === activeProject.projectId
+      ? projectListProps.activeRename
+      : null;
+  const activeProjectSelectedSessionIds =
+    activeProject && projectListProps.sessionSelection?.projectId === activeProject.projectId
+      ? projectListProps.sessionSelection.sessionIds
+      : null;
 
   const archiveSessionsId = (projectKey: string) => `${archiveId}-${encodeURIComponent(projectKey)}`;
 
@@ -237,6 +278,11 @@ export default function SidebarContent({
         runningSessionsCount={runningSessionsCount}
         archivedSessionsCount={archivedSessionsCount}
         isArchivedSessionsLoading={isArchivedSessionsLoading}
+        activeProject={activeProject}
+        onExitProject={onExitProject}
+        isSearchOpen={isSearchOpen}
+        onToggleSearch={onToggleSearch}
+        onCloseSearch={onCloseSearch}
         searchFilter={searchFilter}
         onSearchFilterChange={onSearchFilterChange}
         onClearSearchFilter={onClearSearchFilter}
@@ -245,6 +291,7 @@ export default function SidebarContent({
         onRefresh={onRefresh}
         isRefreshing={isRefreshing}
         onCreateProject={onCreateProject}
+        onShowSettings={onShowSettings}
         onCollapseSidebar={onCollapseSidebar}
         t={t}
       />
@@ -754,6 +801,44 @@ export default function SidebarContent({
               ))}
             </div>
           )
+        ) : activeProject ? (
+          <div className="pb-safe-area-inset-bottom">
+            <SidebarProjectSessions
+              project={activeProject}
+              isExpanded
+              standalone
+              isFiltering={Boolean(normalizedProjectSessionSearch)}
+              includeOffPagePins={!normalizedProjectSessionSearch}
+              sessions={activeProjectSessions}
+              selectedSession={projectListProps.selectedSession}
+              initialSessionsLoaded={projectListProps.initialSessionsLoaded.has(activeProject.projectId)}
+              hasMoreSessions={!normalizedProjectSessionSearch && Boolean(activeProject.sessionMeta?.hasMore)}
+              isLoadingMoreSessions={projectListProps.loadingMoreProjects.has(activeProject.projectId)}
+              activeSessions={projectListProps.activeSessions}
+              backgroundSessionIds={projectListProps.backgroundSessionIds}
+              attentionSessionIds={projectListProps.attentionSessionIds}
+              currentTime={projectListProps.currentTime}
+              sessionRenameId={activeProjectSessionRename?.id ?? null}
+              sessionRenameDraft={activeProjectSessionRename?.draft ?? ''}
+              onRenameDraftChange={projectListProps.onRenameDraftChange}
+              onStartEditingSession={projectListProps.onStartEditingSession}
+              onCancelEditingSession={projectListProps.onCancelEditingSession}
+              onSaveEditingSession={projectListProps.onSaveEditingSession}
+              onProjectSelect={projectListProps.onProjectSelect}
+              onSessionSelect={projectListProps.onSessionSelect}
+              onArchiveSession={projectListProps.onArchiveSession}
+              onDeleteSession={projectListProps.onDeleteSession}
+              onForkSession={projectListProps.onForkSession}
+              onLoadMoreSessions={projectListProps.onLoadMoreSessions}
+              onNewSession={projectListProps.onNewSession}
+              selectedSessionIds={activeProjectSelectedSessionIds}
+              onSetSessionSelection={projectListProps.onSetSessionSelection}
+              onToggleSessionSelected={projectListProps.onToggleSessionSelected}
+              onCancelSessionSelection={projectListProps.onCancelSessionSelection}
+              onDeleteSelectedSessions={projectListProps.onDeleteSelectedSessions}
+              t={t}
+            />
+          </div>
         ) : (
           <SidebarProjectList {...projectListProps} includeOffPagePins />
         )}
@@ -765,9 +850,7 @@ export default function SidebarContent({
           restartRequired={restartRequired}
           releaseInfo={releaseInfo}
           latestVersion={latestVersion}
-          currentVersion={currentVersion}
           onShowVersionModal={onShowVersionModal}
-          onShowSettings={onShowSettings}
           t={t}
         />
       )}

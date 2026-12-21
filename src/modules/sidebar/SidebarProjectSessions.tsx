@@ -16,6 +16,10 @@ const MAX_FORK_INDENT_DEPTH = 4;
 type SidebarProjectSessionsProps = {
   project: Project;
   isExpanded: boolean;
+  /** Rendered as the full-width drill-down list for a single project (omits nested accordion border). */
+  standalone?: boolean;
+  /** True while filtering sessions inside this project via the collapsible search box. */
+  isFiltering?: boolean;
   includeOffPagePins?: boolean;
   sessions: SessionWithProvider[];
   selectedSession: ProjectSession | null;
@@ -71,6 +75,8 @@ function SessionListSkeleton() {
 export default function SidebarProjectSessions({
   project,
   isExpanded,
+  standalone = false,
+  isFiltering = false,
   includeOffPagePins = true,
   sessions,
   selectedSession,
@@ -198,7 +204,7 @@ export default function SidebarProjectSessions({
       : t('sessions.selectAll');
 
   return (
-    <div className="ml-1.5 space-y-1 border-l border-border/70 pl-1.5">
+    <div className={cn('space-y-1', standalone ? 'px-1' : 'ml-1.5 border-l border-border/70 pl-1.5')}>
       {isCompact ? (
         <div className="px-3 pb-1 pt-1">
           <button
@@ -217,7 +223,10 @@ export default function SidebarProjectSessions({
           variant="default"
           size="sm"
           className="flex h-8 w-full justify-start gap-2 bg-primary text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-          onClick={() => onNewSession(project)}
+          onClick={() => {
+            onProjectSelect(project);
+            onNewSession(project);
+          }}
         >
           <Plus className="h-3 w-3" />
           {t('sessions.newSession')}
@@ -289,7 +298,9 @@ export default function SidebarProjectSessions({
         <SessionListSkeleton />
       ) : !hasSessions && !hasMoreSessions ? (
         <div className="px-3 py-2 text-left">
-          <p className="text-xs text-muted-foreground">{t('sessions.noSessions')}</p>
+          <p className="text-xs text-muted-foreground">
+            {isFiltering ? t('search.noResults') : t('sessions.noSessions')}
+          </p>
         </div>
       ) : (
         <>

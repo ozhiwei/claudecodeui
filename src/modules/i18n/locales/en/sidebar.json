@@ -63,6 +63,7 @@
     "save": "Save",
     "cancel": "Cancel",
     "clearSearch": "Clear search",
+    "search": "Search",
     "openCommandPalette": "Open command palette",
     "attentionRequiredIndicator": "Session needs attention",
     "backgroundWorkIndicator": "Background work running",
@@ -73,7 +74,8 @@
     "files": "Files",
     "git": "Git",
     "terminal": "Terminal",
-    "tasks": "Tasks"
+    "tasks": "Tasks",
+    "backToProjects": "Back to projects"
   },
   "actions": {
     "refresh": "Refresh",
@@ -157,7 +159,8 @@
     "runningTooltip": "Running sessions",
     "archiveOnlyTooltip": "Archive only",
     "archivedPlaceholder": "Search archived sessions...",
-    "runningPlaceholder": "Search running sessions..."
+    "runningPlaceholder": "Search running sessions...",
+    "projectSessionsPlaceholder": "Search sessions in this project..."
   },
   "recent": {
     "title": "Recent conversations",

@@ -86,7 +86,6 @@ test('archive disclosures hide only their own sessions and keep workspace restor
     restartRequired: false,
     releaseInfo: null,
     latestVersion: null,
-    currentVersion: '',
     onShowVersionModal: noop,
     onShowSettings: noop,
     projectListProps: { activeRename: null, currentTime: new Date() } as SidebarProps['projectListProps'],
