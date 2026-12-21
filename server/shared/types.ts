@@ -337,6 +337,7 @@ export type GatewayEventKind =
   | 'loading_progress'
   | 'protocol_error'
   | 'side_question'
+  | 'scratch_session'
   | 'scheduled_messages_changed';
 
 /**
@@ -372,6 +373,8 @@ export type SideQuestion = {
   model: string | null;
   createdAt: string;        // ISO
   finishedAt: string | null;
+  /** Present when this side question also created a persisted scratch session. */
+  scratchSessionId?: string;
 };
 
 /**
@@ -469,6 +472,137 @@ export type InMemorySideQuestionsStore = {
   listForSession(sessionId: string): SideQuestion[];
   /** Deletes one question of one session. Reports whether anything went. */
   delete(sessionId: string, id: string): boolean;
+};
+
+// ---------------------------
+//----------------- SCRATCH SESSION TYPES ------------
+/**
+ * Lifecycle state of a scratch session or one of its assistant replies.
+ */
+export type ScratchSessionStatus = 'running' | 'done' | 'error';
+
+/**
+ * Speaker role of a persisted turn inside a scratch session.
+ */
+export type ScratchSessionMessageRole = 'user' | 'assistant';
+
+/**
+ * One user question or assistant reply stored inside a scratch session.
+ */
+export type ScratchSessionMessage = {
+  id: number;
+  scratchSessionId: string;
+  role: ScratchSessionMessageRole;
+  content: string;
+  status: ScratchSessionStatus;
+  error: string | null;
+  createdAt: string;
+};
+
+/**
+ * Full persisted scratch session attached to a formal session, including its
+ * question-scoped context brief and ordered conversation turns.
+ */
+export type ScratchSession = {
+  id: string;
+  sessionId: string;
+  provider: LLMProvider;
+  model: string | null;
+  title: string;
+  contextBrief: string;
+  status: ScratchSessionStatus;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+  messages: ScratchSessionMessage[];
+};
+
+/**
+ * Lightweight list row for the right-side quick panel's scratch sessions tab.
+ */
+export type ScratchSessionSummary = {
+  id: string;
+  sessionId: string;
+  provider: LLMProvider;
+  model: string | null;
+  title: string;
+  status: ScratchSessionStatus;
+  error: string | null;
+  messageCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/**
+ * Realtime websocket event broadcast to all chat clients whenever a scratch
+ * session is created, updated with its context brief, streams a reply, settles,
+ * or is deleted.
+ */
+export type ScratchSessionEvent = {
+  kind: 'scratch_session';
+  sessionId: string;
+  scratchSessionId: string;
+  phase: 'started' | 'brief' | 'delta' | 'done' | 'error' | 'deleted';
+  messageId?: number;
+  text?: string;
+  contextBrief?: string;
+  error?: string;
+  scratchSession?: ScratchSession;
+  timestamp: string;
+};
+
+/**
+ * Input passed to a provider runtime to start a scratch session from a side
+ * question on a read-only fork of the parent session.
+ */
+export type ScratchSessionInitialRequest = SideQuestionRequest;
+
+/**
+ * Input passed to a provider runtime to answer a follow-up question inside an
+ * existing scratch session using only its context brief and prior turns.
+ */
+export type ScratchSessionFollowUpRequest = {
+  scratchSessionId: string;
+  appSessionId: string;
+  projectPath: string | null;
+  model: string | null;
+  contextBrief: string;
+  history: Array<{ role: ScratchSessionMessageRole; content: string }>;
+  question: string;
+  signal: AbortSignal;
+};
+
+/**
+ * Streaming sink for the initial scratch-session turn, which emits the
+ * question-scoped context brief and the answer text separately.
+ */
+export type ScratchSessionInitialSink = {
+  brief(text: string): void;
+  delta(text: string): void;
+};
+
+/**
+ * Outcome of an initial scratch-session turn: carries both the extracted
+ * context brief and the answer text.
+ */
+export type ScratchSessionInitialOutcome =
+  | { status: 'done'; contextBrief: string; answer: string }
+  | { status: 'error'; error: string; contextBrief: string; answer: string };
+
+/**
+ * Provider runtime methods required by the scratch-sessions service.
+ */
+export type ScratchSessionRuntime = {
+  askScratchInitial(
+    provider: LLMProvider,
+    request: ScratchSessionInitialRequest,
+    sink: ScratchSessionInitialSink,
+  ): Promise<ScratchSessionInitialOutcome>;
+  askScratchFollowUp(
+    provider: LLMProvider,
+    request: ScratchSessionFollowUpRequest,
+    sink: SideQuestionSink,
+  ): Promise<SideQuestionOutcome>;
 };
 
 /** The owning project as it appears inside a `session_upserted` delta. */

@@ -49,6 +49,11 @@ type ProviderCapabilities = {
    */
   supportsSideQuestions: boolean;
   /**
+   * Whether side questions on this provider persist as follow-up-capable
+   * scratch sessions with a question-scoped context brief.
+   */
+  supportsScratchSessions: boolean;
+  /**
    * Whether a message can be sent into a running turn (`chat.steer`), which the
    * model reads at its next tool-call boundary without the turn stopping.
    * Requires a runtime that keeps its CLI's input open during a turn.
@@ -87,6 +92,7 @@ const PROVIDER_CAPABILITIES: Record<LLMProvider, ProviderCapabilities> = {
     supportsMessageEditing: true,
     supportsSessionForking: true,
     supportsSideQuestions: true,
+    supportsScratchSessions: true,
     // Streaming input stays open for the whole run, and a user message written
     // to it with priority `next` joins the running turn.
     supportsSteering: true,
@@ -106,6 +112,7 @@ const PROVIDER_CAPABILITIES: Record<LLMProvider, ProviderCapabilities> = {
     supportsMessageEditing: false,
     supportsSessionForking: false,
     supportsSideQuestions: false,
+    supportsScratchSessions: false,
     supportsSteering: false,
     supportsContextClearing: false,
   },
@@ -127,6 +134,7 @@ const PROVIDER_CAPABILITIES: Record<LLMProvider, ProviderCapabilities> = {
     supportsMessageEditing: true,
     supportsSessionForking: true,
     supportsSideQuestions: true,
+    supportsScratchSessions: false,
     supportsSteering: false,
     supportsContextClearing: false,
   },
@@ -151,6 +159,7 @@ const PROVIDER_CAPABILITIES: Record<LLMProvider, ProviderCapabilities> = {
     supportsMessageEditing: false,
     supportsSessionForking: false,
     supportsSideQuestions: true,
+    supportsScratchSessions: false,
     supportsSteering: false,
     supportsContextClearing: false,
   },
@@ -168,6 +177,7 @@ const PROVIDER_CAPABILITIES: Record<LLMProvider, ProviderCapabilities> = {
     supportsMessageEditing: false,
     supportsSessionForking: false,
     supportsSideQuestions: true,
+    supportsScratchSessions: true,
     supportsSteering: false,
     supportsContextClearing: false,
   },

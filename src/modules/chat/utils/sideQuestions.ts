@@ -36,7 +36,12 @@ function buildAnswerContent(item: SideQuestion, failedText: string): string {
 }
 
 function buildPair(item: SideQuestion, failedText: string): [ChatMessage, ChatMessage] {
-  const sideQuestion = { sideQuestionId: item.id, sessionId: item.sessionId, status: item.status };
+  const sideQuestion = {
+    sideQuestionId: item.id,
+    sessionId: item.sessionId,
+    status: item.status,
+    ...(item.scratchSessionId ? { scratchSessionId: item.scratchSessionId } : {}),
+  };
   const question: ChatMessage = {
     id: `side-question-q-${item.id}`,
     type: 'user',

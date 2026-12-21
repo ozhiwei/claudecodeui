@@ -1,15 +1,22 @@
+import { randomUUID } from 'node:crypto';
 import express, { type Request, type Response } from 'express';
 
+import { sessionsDb } from '@/modules/database/index.js';
 import { providerAuthService } from '@/modules/providers/services/provider-auth.service.js';
 import { claudeSettingsPermissionsService } from '@/modules/providers/services/claude-settings-permissions.service.js';
 import { providerCapabilitiesService } from '@/modules/providers/services/provider-capabilities.service.js';
 import { providerCliService } from '@/modules/providers/services/provider-cli.service.js';
 import { providerMcpService } from '@/modules/providers/services/mcp.service.js';
 import { providerModelsService } from '@/modules/providers/services/provider-models.service.js';
+import { providerRuntimeService } from '@/modules/providers/services/provider-runtime.service.js';
 import { providerTokenUsageService } from '@/modules/providers/services/provider-token-usage.service.js';
+import { scratchSessionsService } from '@/modules/providers/services/scratch-sessions.service.js';
 import { providerSkillsService } from '@/modules/providers/services/skills.service.js';
 import { sessionConversationsSearchService } from '@/modules/providers/services/session-conversations-search.service.js';
-import { sideQuestionsService } from '@/modules/providers/services/side-questions.service.js';
+import {
+  MAX_CONCURRENT_SIDE_QUESTIONS_PER_SESSION,
+  sideQuestionsService,
+} from '@/modules/providers/services/side-questions.service.js';
 import { sessionsService } from '@/modules/providers/services/sessions.service.js';
 import type {
   CustomProviderModelEffort,
@@ -1065,6 +1072,184 @@ router.delete(
     if (!deleted) {
       throw new AppError('Side question not found.', {
         code: 'SIDE_QUESTION_NOT_FOUND',
+        statusCode: 404,
+      });
+    }
+    res.json(createApiSuccessResponse({ deleted: true }));
+  }),
+);
+
+router.get(
+  '/sessions/:sessionId/scratch-sessions',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = parseSessionId(req.params.sessionId);
+    const scratchSessions = scratchSessionsService.listForSession(sessionId);
+    res.json(createApiSuccessResponse({ scratchSessions }));
+  }),
+);
+
+router.get(
+  '/sessions/:sessionId/scratch-sessions/:scratchSessionId',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = parseSessionId(req.params.sessionId);
+    const scratchSessionId = parseSideQuestionId(req.params.scratchSessionId);
+    const scratchSession = scratchSessionsService.getById(scratchSessionId);
+    if (!scratchSession || scratchSession.sessionId !== sessionId) {
+      throw new AppError('Scratch session not found.', {
+        code: 'SCRATCH_SESSION_NOT_FOUND',
+        statusCode: 404,
+      });
+    }
+    res.json(createApiSuccessResponse({ scratchSession }));
+  }),
+);
+
+router.post(
+  '/sessions/:sessionId/scratch-sessions',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = parseSessionId(req.params.sessionId);
+    const session = sessionsDb.getSessionById(sessionId) ?? sessionsDb.getSessionByProviderSessionId(sessionId);
+    if (!session) {
+      throw new AppError(`Session "${sessionId}" was not found.`, {
+        code: 'SESSION_NOT_FOUND',
+        statusCode: 404,
+      });
+    }
+
+    const provider = session.provider as LLMProvider;
+    if (!providerCapabilitiesService.getProviderCapabilities(provider).supportsScratchSessions) {
+      throw new AppError(`Provider "${provider}" does not support scratch sessions.`, {
+        code: 'SCRATCH_SESSIONS_UNSUPPORTED',
+        statusCode: 400,
+      });
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const question = typeof body.question === 'string' ? body.question.trim() : '';
+    if (!question) {
+      throw new AppError('Question is required.', {
+        code: 'INVALID_QUESTION',
+        statusCode: 400,
+      });
+    }
+    if (question.length > 100_000) {
+      throw new AppError('Question must be at most 100000 characters.', {
+        code: 'INVALID_QUESTION',
+        statusCode: 400,
+      });
+    }
+
+    const rawId = typeof body.scratchSessionId === 'string' && body.scratchSessionId.trim()
+      ? body.scratchSessionId.trim()
+      : randomUUID();
+    if (!SIDE_QUESTION_ID_PATTERN.test(rawId)) {
+      throw new AppError('Invalid scratchSessionId.', {
+        code: 'INVALID_SCRATCH_SESSION_ID',
+        statusCode: 400,
+      });
+    }
+    if (scratchSessionsService.getById(rawId)) {
+      throw new AppError('A scratch session with that id already exists.', {
+        code: 'SCRATCH_SESSION_EXISTS',
+        statusCode: 409,
+      });
+    }
+    if (scratchSessionsService.countRunning(session.session_id) >= MAX_CONCURRENT_SIDE_QUESTIONS_PER_SESSION) {
+      throw new AppError(
+        `No more than ${MAX_CONCURRENT_SIDE_QUESTIONS_PER_SESSION} scratch sessions can run at once in a session.`,
+        { code: 'TOO_MANY_RUNNING_SCRATCH_SESSIONS', statusCode: 429 },
+      );
+    }
+
+    const requestedModel = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : null;
+    const { scratchSession, done } = scratchSessionsService.start(
+      {
+        id: rawId,
+        sessionId: session.session_id,
+        provider,
+        providerSessionId: session.provider_session_id,
+        projectPath: session.project_path,
+        question,
+        model: requestedModel ?? session.model ?? null,
+        emitSideQuestionEvents: false,
+      },
+      providerRuntimeService,
+    );
+    done.catch((error: unknown) => {
+      console.error('[Providers] scratch session start failed unexpectedly', { sessionId: session.session_id, id: rawId, error });
+    });
+
+    res.status(201).json(createApiSuccessResponse({ scratchSession }));
+  }),
+);
+
+router.post(
+  '/sessions/:sessionId/scratch-sessions/:scratchSessionId/messages',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = parseSessionId(req.params.sessionId);
+    const scratchSessionId = parseSideQuestionId(req.params.scratchSessionId);
+    const existing = scratchSessionsService.getById(scratchSessionId);
+    if (!existing || existing.sessionId !== sessionId) {
+      throw new AppError('Scratch session not found.', {
+        code: 'SCRATCH_SESSION_NOT_FOUND',
+        statusCode: 404,
+      });
+    }
+    if (scratchSessionsService.isRunning(scratchSessionId) || existing.status === 'running') {
+      throw new AppError('Scratch session is still answering the previous question.', {
+        code: 'SCRATCH_SESSION_BUSY',
+        statusCode: 409,
+      });
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const question = typeof body.question === 'string' ? body.question.trim() : '';
+    if (!question) {
+      throw new AppError('Question is required.', {
+        code: 'INVALID_QUESTION',
+        statusCode: 400,
+      });
+    }
+    if (question.length > 100_000) {
+      throw new AppError('Question must be at most 100000 characters.', {
+        code: 'INVALID_QUESTION',
+        statusCode: 400,
+      });
+    }
+
+    const parentSession = sessionsDb.getSessionById(sessionId);
+    const started = scratchSessionsService.followUp(
+      {
+        sessionId,
+        scratchSessionId,
+        projectPath: parentSession?.project_path ?? null,
+        question,
+      },
+      providerRuntimeService,
+    );
+    if (!started) {
+      throw new AppError('Scratch session not found.', {
+        code: 'SCRATCH_SESSION_NOT_FOUND',
+        statusCode: 404,
+      });
+    }
+    started.done.catch((error: unknown) => {
+      console.error('[Providers] scratch session followUp failed unexpectedly', { sessionId, scratchSessionId, error });
+    });
+
+    res.status(202).json(createApiSuccessResponse({ scratchSession: started.scratchSession }));
+  }),
+);
+
+router.delete(
+  '/sessions/:sessionId/scratch-sessions/:scratchSessionId',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = parseSessionId(req.params.sessionId);
+    const scratchSessionId = parseSideQuestionId(req.params.scratchSessionId);
+    const deleted = scratchSessionsService.delete(sessionId, scratchSessionId);
+    if (!deleted) {
+      throw new AppError('Scratch session not found.', {
+        code: 'SCRATCH_SESSION_NOT_FOUND',
         statusCode: 404,
       });
     }

@@ -18,6 +18,10 @@ import type {
   ProviderRuntimeContext,
   ProviderRuntimePermissionGateway,
   ProviderRuntimeWriter,
+  ScratchSessionFollowUpRequest,
+  ScratchSessionInitialOutcome,
+  ScratchSessionInitialRequest,
+  ScratchSessionInitialSink,
   SideQuestionOutcome,
   SideQuestionRequest,
   SideQuestionSink,
@@ -66,6 +70,26 @@ export interface IProviderRuntime {
    */
   askSideQuestion?(
     request: SideQuestionRequest,
+    sink: SideQuestionSink,
+    context: ProviderRuntimeContext,
+  ): Promise<SideQuestionOutcome>;
+  /**
+   * Starts a persisted scratch session from a side question on a read-only
+   * fork of the formal session, producing a question-scoped context brief and
+   * the initial answer. Never rejects: failures return an error outcome.
+   */
+  askScratchInitial?(
+    request: ScratchSessionInitialRequest,
+    sink: ScratchSessionInitialSink,
+    context: ProviderRuntimeContext,
+  ): Promise<ScratchSessionInitialOutcome>;
+  /**
+   * Answers a follow-up turn inside an existing scratch session on a stateless
+   * read-only run seeded with only its context brief and prior turns. Never
+   * rejects: failures return an error outcome.
+   */
+  askScratchFollowUp?(
+    request: ScratchSessionFollowUpRequest,
     sink: SideQuestionSink,
     context: ProviderRuntimeContext,
   ): Promise<SideQuestionOutcome>;

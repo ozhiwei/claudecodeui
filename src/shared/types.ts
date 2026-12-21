@@ -436,7 +436,12 @@ export type ChatMessage = {
   /** Lifecycle the provider reported for this tool call, when it reports one; otherwise the status is inferred from whether a result has arrived. */
   toolStatus?: string;
   /** Set when this row is the question or answer half of a side question pair, so it draws and behaves apart from the session's own transcript (no edit, fork or retry; never a grouping, last-message or fork anchor). The session id is carried here because `ChatMessage` otherwise has none of its own, and the dismiss control's DELETE needs it. */
-  sideQuestion?: { sideQuestionId: string; sessionId: string; status: SideQuestionStatus };
+  sideQuestion?: {
+    sideQuestionId: string;
+    sessionId: string;
+    status: SideQuestionStatus;
+    scratchSessionId?: string;
+  };
   [key: string]: unknown;
 };
 
@@ -536,6 +541,8 @@ export type SideQuestion = {
   createdAt: string;
   /** ISO timestamp, set once the fork reaches `done` or `error`. */
   finishedAt: string | null;
+  /** Present when this side question is backed by a persisted scratch session. */
+  scratchSessionId?: string;
 };
 
 /** One `side_question` chat socket event broadcast to every connected chat client as a side question's fork progresses, so another tab or a reconnected one sees it too. */
@@ -551,6 +558,70 @@ export type SideQuestionEvent = {
   /** Carried on `started`, `done`, and `error` when a row exists: the whole row, so a tab that missed deltas still ends with the full answer. */
   sideQuestion?: SideQuestion;
   /** ISO, when the server sent it. */
+  timestamp: string;
+};
+
+// ---------------------------
+
+//----------------- SCRATCH SESSIONS ------------
+
+/** Lifecycle state of a scratch session or one of its assistant replies. */
+export type ScratchSessionStatus = 'running' | 'done' | 'error';
+
+/** Speaker role of a persisted message inside a scratch session. */
+export type ScratchSessionMessageRole = 'user' | 'assistant';
+
+/** One user question or assistant answer persisted inside a scratch session. */
+export type ScratchSessionMessage = {
+  id: number;
+  scratchSessionId: string;
+  role: ScratchSessionMessageRole;
+  content: string;
+  status: ScratchSessionStatus;
+  error: string | null;
+  createdAt: string;
+};
+
+/** Full persisted scratch session attached to a formal session, including its question-scoped context brief and messages. */
+export type ScratchSession = {
+  id: string;
+  sessionId: string;
+  provider: LLMProvider;
+  model: string | null;
+  title: string;
+  contextBrief: string;
+  status: ScratchSessionStatus;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+  messages: ScratchSessionMessage[];
+};
+
+/** Lightweight summary row rendered in the quick panel's scratch sessions list. */
+export type ScratchSessionSummary = {
+  id: string;
+  sessionId: string;
+  provider: LLMProvider;
+  model: string | null;
+  title: string;
+  status: ScratchSessionStatus;
+  error: string | null;
+  messageCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** Realtime websocket event broadcast by the server as a scratch session progresses or is deleted. */
+export type ScratchSessionEvent = {
+  kind: 'scratch_session';
+  sessionId: string;
+  scratchSessionId: string;
+  phase: 'started' | 'brief' | 'delta' | 'done' | 'error' | 'deleted';
+  messageId?: number;
+  text?: string;
+  contextBrief?: string;
+  error?: string;
+  scratchSession?: ScratchSession;
   timestamp: string;
 };
 
@@ -1503,8 +1574,8 @@ export type PreferenceToggleKey =
 /** The full set of quick settings booleans keyed by PreferenceToggleKey, held together so the panel can read every toggle from one object. */
 export type QuickSettingsPreferences = Record<PreferenceToggleKey, boolean>;
 
-/** Which content area the quick settings panel is showing: 'settings' (preference toggles) or 'commands' (slash-command list); persisted with the pin state and used by the tab bar and the panel view. */
-export type QuickSettingsTab = 'settings' | 'commands';
+/** Which content area the quick settings panel is showing: 'settings' (preference toggles), 'commands' (slash-command list), or 'scratch' (persisted scratch sessions for the current formal session). */
+export type QuickSettingsTab = 'settings' | 'commands' | 'scratch';
 
 /** Inline style for the quick settings drag handle, produced by the drag hook from the stored handle position and applied by the handle component. */
 export type QuickSettingsHandleStyle = CSSProperties;

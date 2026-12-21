@@ -10,6 +10,7 @@ import {
   MAX_CONCURRENT_SIDE_QUESTIONS_PER_SESSION,
   providerCapabilitiesService,
   providerModelsService,
+  scratchSessionsService,
   sessionsService,
   sideQuestionsService,
 } from '@/modules/providers/index.js';
@@ -27,6 +28,7 @@ import type {
   LLMProvider,
   ProviderPermissionDecision,
   ProviderRuntimeWriter,
+  ScratchSessionRuntime,
   SideQuestion,
   SideQuestionEvent,
   SideQuestionRuntime,
@@ -76,7 +78,7 @@ export function filterImagesToUploadStore(
 }
 
 /** Application boundary for dispatching provider runs and approvals. */
-export type ProviderRuntimeGateway = SideQuestionRuntime & {
+export type ProviderRuntimeGateway = SideQuestionRuntime & Partial<ScratchSessionRuntime> & {
   hasRuntime(provider: string): boolean;
   run(
     provider: LLMProvider,
@@ -463,7 +465,8 @@ function handleChatSideQuestion(
     return;
   }
 
-  if (!providerCapabilitiesService.getProviderCapabilities(provider).supportsSideQuestions) {
+  const capabilities = providerCapabilitiesService.getProviderCapabilities(provider);
+  if (!capabilities.supportsSideQuestions) {
     sendSideQuestionError(ws, sessionId, sideQuestionId, `Provider "${provider}" has no side questions.`);
     return;
   }
@@ -518,6 +521,50 @@ function handleChatSideQuestion(
 
   const options = (data.options ?? {}) as AnyRecord;
   const model = typeof options.model === 'string' && options.model.trim() ? options.model.trim() : null;
+
+  if (
+    capabilities.supportsScratchSessions
+    && typeof dependencies.runtime.askScratchInitial === 'function'
+    && typeof dependencies.runtime.askScratchFollowUp === 'function'
+  ) {
+    if (scratchSessionsService.getById(sideQuestionId)) {
+      sendSideQuestionError(ws, sessionId, sideQuestionId, 'A scratch session with that id already exists.');
+      return;
+    }
+    if (scratchSessionsService.countRunning(sessionId) >= MAX_CONCURRENT_SIDE_QUESTIONS_PER_SESSION) {
+      sendSideQuestionError(
+        ws,
+        sessionId,
+        sideQuestionId,
+        `No more than ${MAX_CONCURRENT_SIDE_QUESTIONS_PER_SESSION} scratch sessions can run at once in a session.`,
+      );
+      return;
+    }
+
+    try {
+      const { done } = scratchSessionsService.start(
+        {
+          id: sideQuestionId,
+          sessionId,
+          provider,
+          providerSessionId: session.provider_session_id,
+          projectPath: session.project_path,
+          question,
+          model: model ?? session.model ?? null,
+          emitSideQuestionEvents: true,
+        },
+        dependencies.runtime as ScratchSessionRuntime,
+      );
+      done.catch((error: unknown) => {
+        console.error('[Chat] scratch session "start" rejected unexpectedly', { sessionId, sideQuestionId, error });
+        sendSideQuestionError(ws, sessionId, sideQuestionId, 'chat.side_question failed unexpectedly.');
+      });
+    } catch (error) {
+      console.error('[Chat] scratch session creation failed', { sessionId, sideQuestionId, error });
+      sendSideQuestionError(ws, sessionId, sideQuestionId, 'chat.side_question failed unexpectedly.');
+    }
+    return;
+  }
 
   // Not awaited: the frame is accepted as soon as the question is admitted,
   // and the answer streams in through started/delta/done/error broadcasts.

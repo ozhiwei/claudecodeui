@@ -87,7 +87,29 @@
     },
     "tabs": {
       "settings": "设置",
-      "commands": "命令"
+      "commands": "命令",
+      "scratch": "临时会话"
+    },
+    "scratch": {
+      "newPlaceholder": "就当前会话提一个临时问题…",
+      "start": "提问",
+      "empty": "当前会话还没有临时会话。",
+      "loading": "正在加载临时会话…",
+      "loadError": "无法加载临时会话。",
+      "delete": "删除临时会话",
+      "turnsCount": "{{count}} 条消息",
+      "running": "回答中",
+      "error": "失败",
+      "badge": "临时会话",
+      "fromSession": "来自 {{session}}",
+      "backToMain": "返回主话题",
+      "contextBrief": "相关摘要",
+      "contextBriefGenerating": "正在概括相关背景…",
+      "contextBriefEmpty": "无相关摘要",
+      "followUpPlaceholder": "继续追问…",
+      "send": "发送",
+      "answering": "正在回答…",
+      "readOnlyHint": "只读模式 · 不会写入正式会话"
     },
     "pin": "固定面板",
     "unpin": "取消固定面板",

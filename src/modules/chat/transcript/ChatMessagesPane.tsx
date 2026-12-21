@@ -89,6 +89,7 @@ type ChatMessagesPaneProps = {
   onQuoteInNewSession?: (selectedText: string) => void;
   /** Goes to the reply a quote in a sent message was taken from. */
   onOpenQuoteSource: (reference: QuoteReference, message: ChatMessage) => void;
+  onOpenScratchSession?: (scratchSessionId: string) => void;
 };
 
 /**
@@ -150,6 +151,7 @@ function ChatMessagesPane({
   onQuoteInReply,
   onQuoteInNewSession,
   onOpenQuoteSource,
+  onOpenScratchSession,
   onFileOpen,
   onShowSettings,
   onGrantToolPermission,
@@ -369,6 +371,7 @@ function ChatMessagesPane({
                     onEditMessage={onEditMessage}
                     onForkFromMessage={onForkFromMessage}
                     onOpenQuoteSource={onOpenQuoteSource}
+                    onOpenScratchSession={onOpenScratchSession}
                   />
                 </LazyMessageRow>
               );

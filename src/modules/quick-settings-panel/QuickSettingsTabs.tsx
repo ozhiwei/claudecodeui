@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from 'react';
-import { Settings2, Terminal, type LucideIcon } from 'lucide-react';
+import { MessageSquareDashed, Settings2, Terminal, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import type { QuickSettingsTab } from '@/shared/types';
@@ -11,38 +11,50 @@ type TabDefinition = {
   icon: LucideIcon;
 };
 
-const TABS: TabDefinition[] = [
+const BASE_TABS: TabDefinition[] = [
   { id: 'settings', labelKey: 'quickSettings.tabs.settings', icon: Settings2 },
   { id: 'commands', labelKey: 'quickSettings.tabs.commands', icon: Terminal },
 ];
 
+const SCRATCH_TAB: TabDefinition = {
+  id: 'scratch',
+  labelKey: 'quickSettings.tabs.scratch',
+  icon: MessageSquareDashed,
+};
+
 type QuickSettingsTabsProps = {
   activeTab: QuickSettingsTab;
+  showScratchTab?: boolean;
   onSelectTab: (tab: QuickSettingsTab) => void;
 };
 
-/** Rendered by QuickSettingsPanelView under the header to switch between the Settings and Commands areas. */
-export default function QuickSettingsTabs({ activeTab, onSelectTab }: QuickSettingsTabsProps) {
+/** Rendered by QuickSettingsPanelView under the header to switch between Settings, Commands, and (when supported) Scratch Sessions. */
+export default function QuickSettingsTabs({
+  activeTab,
+  showScratchTab = false,
+  onSelectTab,
+}: QuickSettingsTabsProps) {
   const { t } = useTranslation('settings');
+  const tabs = showScratchTab ? [...BASE_TABS, SCRATCH_TAB] : BASE_TABS;
 
   // Arrow keys move between tabs as a tablist expects; the active tab is the
   // only one in the tab order, so focus follows the selection.
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const currentIndex = TABS.findIndex((tab) => tab.id === activeTab);
+    const currentIndex = tabs.findIndex((tab) => tab.id === activeTab);
     let nextIndex: number;
-    if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % TABS.length;
-    else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + TABS.length) % TABS.length;
+    if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % tabs.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
     else return;
 
     event.preventDefault();
-    const nextTab = TABS[nextIndex].id;
+    const nextTab = tabs[nextIndex].id;
     onSelectTab(nextTab);
     document.getElementById(getQuickSettingsTabId(nextTab))?.focus();
   };
 
   return (
     <div role="tablist" aria-label={t('quickSettings.title')} className="flex border-b border-border">
-      {TABS.map(({ id, labelKey, icon: Icon }) => {
+      {tabs.map(({ id, labelKey, icon: Icon }) => {
         const isActive = id === activeTab;
         return (
           <button
@@ -56,7 +68,7 @@ export default function QuickSettingsTabs({ activeTab, onSelectTab }: QuickSetti
             tabIndex={isActive ? 0 : -1}
             onClick={() => onSelectTab(id)}
             onKeyDown={handleKeyDown}
-            className={`-mb-px flex flex-1 items-center justify-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
+            className={`-mb-px flex flex-1 items-center justify-center gap-1 border-b-2 px-2 py-2 text-xs font-medium transition-colors ${
               isActive
                 ? 'border-primary text-foreground'
                 : 'border-transparent text-muted-foreground hover:text-foreground'

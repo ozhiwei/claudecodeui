@@ -883,7 +883,21 @@ export const sessionsDb = {
   deleteSessionsByProjectPath(projectPath: string): void {
     const db = getConnection();
     const normalizedProjectPath = normalizeProjectPath(projectPath);
-    db.prepare(`DELETE FROM sessions WHERE project_path = ?`).run(normalizedProjectPath);
+    db.transaction(() => {
+      db.prepare(
+        `DELETE FROM scratch_session_messages
+         WHERE scratch_session_id IN (
+           SELECT sc.id FROM scratch_sessions sc
+           INNER JOIN sessions s ON s.session_id = sc.session_id
+           WHERE s.project_path = ?
+         )`
+      ).run(normalizedProjectPath);
+      db.prepare(
+        `DELETE FROM scratch_sessions
+         WHERE session_id IN (SELECT session_id FROM sessions WHERE project_path = ?)`
+      ).run(normalizedProjectPath);
+      db.prepare(`DELETE FROM sessions WHERE project_path = ?`).run(normalizedProjectPath);
+    })();
   },
 
   getSessionName(sessionId: string, provider: string): string | null {
@@ -914,7 +928,14 @@ export const sessionsDb = {
 
   deleteSessionById(sessionId: string): boolean {
     const db = getConnection();
-    return db.prepare('DELETE FROM sessions WHERE session_id = ?').run(sessionId).changes > 0;
+    return db.transaction(() => {
+      db.prepare(
+        `DELETE FROM scratch_session_messages
+         WHERE scratch_session_id IN (SELECT id FROM scratch_sessions WHERE session_id = ?)`
+      ).run(sessionId);
+      db.prepare('DELETE FROM scratch_sessions WHERE session_id = ?').run(sessionId);
+      return db.prepare('DELETE FROM sessions WHERE session_id = ?').run(sessionId).changes > 0;
+    })();
   },
 
   /** Used by the OpenCode synchronizer to remove indexed child sessions by their native id. */

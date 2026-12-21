@@ -448,6 +448,25 @@ export const api = {
       del(
         `/api/providers/sessions/${encodeURIComponent(sessionId)}/side-questions/${encodeURIComponent(sideQuestionId)}`,
       ),
+    listScratchSessions: (sessionId: string) =>
+      get(`/api/providers/sessions/${encodeURIComponent(sessionId)}/scratch-sessions`),
+    getScratchSession: (sessionId: string, scratchSessionId: string) =>
+      get(
+        `/api/providers/sessions/${encodeURIComponent(sessionId)}/scratch-sessions/${encodeURIComponent(scratchSessionId)}`,
+      ),
+    createScratchSession: (
+      sessionId: string,
+      payload: { question: string; model?: string | null; scratchSessionId?: string },
+    ) => post(`/api/providers/sessions/${encodeURIComponent(sessionId)}/scratch-sessions`, payload),
+    sendScratchSessionMessage: (sessionId: string, scratchSessionId: string, question: string) =>
+      post(
+        `/api/providers/sessions/${encodeURIComponent(sessionId)}/scratch-sessions/${encodeURIComponent(scratchSessionId)}/messages`,
+        { question },
+      ),
+    deleteScratchSession: (sessionId: string, scratchSessionId: string) =>
+      del(
+        `/api/providers/sessions/${encodeURIComponent(sessionId)}/scratch-sessions/${encodeURIComponent(scratchSessionId)}`,
+      ),
 
     createSession: (payload: {
       provider: string;

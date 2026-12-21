@@ -284,6 +284,7 @@
     "pending": "Answering on the side",
     "failed": "The side question failed.",
     "dismiss": "Dismiss",
+    "continueInScratch": "Continue in scratch",
     "unsupported": "This provider cannot answer side questions.",
     "noSession": "Side questions need an existing chat; this one has not started yet."
   },

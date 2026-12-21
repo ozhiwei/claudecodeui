@@ -283,6 +283,36 @@ CREATE TABLE IF NOT EXISTS session_pins (
 CREATE INDEX IF NOT EXISTS idx_session_pins_user_order ON session_pins(user_id, pin_id DESC);
 `;
 
+/** Database initialization and migrations create the persisted scratch sessions and their messages. */
+export const SCRATCH_SESSIONS_TABLE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS scratch_sessions (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE ON UPDATE CASCADE,
+    provider TEXT NOT NULL,
+    model TEXT,
+    title TEXT NOT NULL,
+    context_brief TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'running',
+    error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_scratch_sessions_session_updated
+    ON scratch_sessions(session_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS scratch_session_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scratch_session_id TEXT NOT NULL REFERENCES scratch_sessions(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'done',
+    error TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_scratch_session_messages_order
+    ON scratch_session_messages(scratch_session_id, id ASC);
+`;
+
 export const INIT_SCHEMA_SQL = `
 -- Initialize authentication database
 PRAGMA foreign_keys = ON;

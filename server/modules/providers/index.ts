@@ -33,3 +33,10 @@ export {
   MAX_SIDE_QUESTIONS_PER_SESSION,
   sideQuestionsService,
 } from './services/side-questions.service.js';
+
+// scratchSessionsService: used by the websocket module's `chat.side_question`
+// handler and provider routes for persisted, follow-up-capable scratch sessions.
+export {
+  createScratchSessionsService,
+  scratchSessionsService,
+} from './services/scratch-sessions.service.js';

@@ -30,7 +30,11 @@ import {
   CLAUDE_ULTRACODE_EFFORT
 } from '@/modules/providers/list/claude/claude-models.provider.js';
 import { resolveClaudeCodeExecutablePath } from '@/shared/claude-cli-path.js';
-import { askClaudeSideQuestion } from '@/modules/providers/list/claude/claude-side-question.provider.js';
+import {
+  askClaudeScratchFollowUp,
+  askClaudeScratchInitial,
+  askClaudeSideQuestion,
+} from '@/modules/providers/list/claude/claude-side-question.provider.js';
 import {
   createNotificationEvent,
   notifyBackgroundWorkCompleted,
@@ -50,6 +54,10 @@ import type {
   ProviderModelsDefinition,
   ProviderRuntimeContext,
   ProviderRuntimeWriter,
+  ScratchSessionFollowUpRequest,
+  ScratchSessionInitialOutcome,
+  ScratchSessionInitialRequest,
+  ScratchSessionInitialSink,
   SideQuestionRequest,
   SideQuestionSink,
   SideQuestionOutcome,
@@ -2214,6 +2222,27 @@ async function askSideQuestion(
   });
 }
 
+async function askScratchInitial(
+  request: ScratchSessionInitialRequest,
+  sink: ScratchSessionInitialSink,
+  context: ProviderRuntimeContext,
+): Promise<ScratchSessionInitialOutcome> {
+  return askClaudeScratchInitial(request, sink, {
+    createQuery: context.createQuery,
+    liveTasks: backgroundWork.outstanding(request.appSessionId),
+  });
+}
+
+async function askScratchFollowUp(
+  request: ScratchSessionFollowUpRequest,
+  sink: SideQuestionSink,
+  context: ProviderRuntimeContext,
+): Promise<SideQuestionOutcome> {
+  return askClaudeScratchFollowUp(request, sink, {
+    createQuery: context.createQuery,
+  });
+}
+
 export const claudeRuntime = {
   run: queryClaudeSDK,
   abort: abortClaudeSDKSession,
@@ -2224,6 +2253,8 @@ export const claudeRuntime = {
   listBackgroundWork: listClaudeSDKBackgroundWork,
   stopBackgroundTask: stopClaudeSDKTask,
   askSideQuestion,
+  askScratchInitial,
+  askScratchFollowUp,
   steer: steerClaudeSDKSession,
 };
 

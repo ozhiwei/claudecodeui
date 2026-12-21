@@ -87,7 +87,29 @@
     },
     "tabs": {
       "settings": "Settings",
-      "commands": "Commands"
+      "commands": "Commands",
+      "scratch": "Scratch"
+    },
+    "scratch": {
+      "newPlaceholder": "Ask a scratch question about this session…",
+      "start": "Ask",
+      "empty": "No scratch sessions for this conversation yet.",
+      "loading": "Loading scratch sessions…",
+      "loadError": "Could not load scratch sessions.",
+      "delete": "Delete scratch session",
+      "turnsCount": "{{count}} msgs",
+      "running": "Answering",
+      "error": "Failed",
+      "badge": "Scratch session",
+      "fromSession": "From {{session}}",
+      "backToMain": "Back to main topic",
+      "contextBrief": "Context brief",
+      "contextBriefGenerating": "Summarizing relevant context…",
+      "contextBriefEmpty": "No context brief",
+      "followUpPlaceholder": "Ask a follow-up…",
+      "send": "Send",
+      "answering": "Answering…",
+      "readOnlyHint": "Read-only · does not modify the main session"
     },
     "pin": "Pin panel open",
     "unpin": "Unpin panel",

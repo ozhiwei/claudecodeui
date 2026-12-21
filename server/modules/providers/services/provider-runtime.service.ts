@@ -11,6 +11,10 @@ import type {
   ProviderRunFunction,
   ProviderRuntimeContext,
   ProviderRuntimeWriter,
+  ScratchSessionFollowUpRequest,
+  ScratchSessionInitialOutcome,
+  ScratchSessionInitialRequest,
+  ScratchSessionInitialSink,
   SideQuestionOutcome,
   SideQuestionRequest,
   SideQuestionSink,
@@ -161,6 +165,55 @@ export function createProviderRuntimeService(
 
         // No runtime support: name it and stop, instead of guessing at an answer.
         return { status: 'error', error: `Provider "${providerName}" has no side questions.`, answer: '' };
+      } catch (error) {
+        return { status: 'error', error: errorMessage(error), answer: '' };
+      }
+    },
+
+    async askScratchInitial(
+      providerName: LLMProvider,
+      request: ScratchSessionInitialRequest,
+      sink: ScratchSessionInitialSink,
+    ): Promise<ScratchSessionInitialOutcome> {
+      try {
+        const provider = dependencies.resolveProvider(providerName);
+        const context: ProviderRuntimeContext = {
+          ...createRuntimeContext(provider),
+          createQuery: dependencies.createQuery,
+        };
+
+        if (provider.runtime.askScratchInitial) {
+          return await provider.runtime.askScratchInitial(request, sink, context);
+        }
+
+        return {
+          status: 'error',
+          error: `Provider "${providerName}" does not support scratch sessions.`,
+          contextBrief: '',
+          answer: '',
+        };
+      } catch (error) {
+        return { status: 'error', error: errorMessage(error), contextBrief: '', answer: '' };
+      }
+    },
+
+    async askScratchFollowUp(
+      providerName: LLMProvider,
+      request: ScratchSessionFollowUpRequest,
+      sink: SideQuestionSink,
+    ): Promise<SideQuestionOutcome> {
+      try {
+        const provider = dependencies.resolveProvider(providerName);
+        const context: ProviderRuntimeContext = {
+          ...createRuntimeContext(provider),
+          createQuery: dependencies.createQuery,
+        };
+
+        if (provider.runtime.askScratchFollowUp) {
+          return await provider.runtime.askScratchFollowUp(request, sink, context);
+        }
+
+        return { status: 'error', error: `Provider "${providerName}" does not support scratch sessions.`, answer: '' };
       } catch (error) {
         return { status: 'error', error: errorMessage(error), answer: '' };
       }

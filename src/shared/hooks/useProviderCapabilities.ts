@@ -12,6 +12,7 @@ import type { LLMProvider } from '@/shared/types';
 type ProviderCapabilityRow = {
   provider: LLMProvider;
   supportsSessionForking?: boolean;
+  supportsScratchSessions?: boolean;
 };
 
 /**
@@ -75,6 +76,38 @@ export function useSessionForkingProviders(): Set<LLMProvider> {
         }
       }
       setProviders(forkable);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return providers;
+}
+
+/**
+ * Reports which providers support persisted, follow-up-capable scratch sessions.
+ *
+ * Empty until the backend capability matrix loads, so the scratch sessions tab
+ * never flashes for unsupported providers.
+ */
+export function useScratchSessionProviders(): Set<LLMProvider> {
+  // Tracks the set of providers whose backend capabilities enable scratch sessions.
+  const [providers, setProviders] = useState<Set<LLMProvider>>(() => new Set());
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void loadCapabilities().then((capabilities) => {
+      if (cancelled) return;
+      const supported = new Set<LLMProvider>();
+      for (const row of Object.values(capabilities)) {
+        if (row?.supportsScratchSessions) {
+          supported.add(row.provider);
+        }
+      }
+      setProviders(supported);
     });
 
     return () => {

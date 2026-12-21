@@ -21,11 +21,22 @@ import path from 'node:path';
 
 import type {
   AnyRecord,
+  ScratchSessionFollowUpRequest,
+  ScratchSessionInitialOutcome,
+  ScratchSessionInitialRequest,
+  ScratchSessionInitialSink,
   SideQuestionOutcome,
   SideQuestionRequest,
   SideQuestionSink,
 } from '@/shared/types.js';
-import { errorMessage, readOptionalString, SIDE_QUESTION_ANSWER_SEPARATOR } from '@/shared/utils.js';
+import {
+  buildScratchFollowUpPrompt,
+  buildScratchInitialPrompt,
+  createScratchInitialParser,
+  errorMessage,
+  readOptionalString,
+  SIDE_QUESTION_ANSWER_SEPARATOR,
+} from '@/shared/utils.js';
 
 import { AgyAcpClient } from './agy-acp-client.js';
 
@@ -203,6 +214,188 @@ export async function askAgySideQuestion(
       await deleteFork(forkId);
       activeForks.delete(forkId);
       const deletedId = forkId;
+      writeForkRecord(readForkRecord().filter((id) => id !== deletedId));
+    }
+  }
+}
+
+/**
+ * Starts an agy scratch session on a read-only fork of `request.providerSessionId`,
+ * extracting a question-scoped context brief and streaming the opening answer.
+ */
+export async function askAgyScratchInitial(
+  request: ScratchSessionInitialRequest,
+  sink: ScratchSessionInitialSink,
+): Promise<ScratchSessionInitialOutcome> {
+  if (!request.providerSessionId) {
+    return {
+      status: 'error',
+      error: 'This agy session has no conversation to ask a side question on yet.',
+      contextBrief: '',
+      answer: '',
+    };
+  }
+
+  const parser = createScratchInitialParser(sink);
+  const collector = createAgyAnswerCollector({ delta: (text) => parser.push(text) });
+  let forkId: string | null = null;
+  let client: AgyAcpClient | null = null;
+  let exited: Promise<void> = Promise.resolve();
+  const onAbort = () => {
+    if (forkId) client?.notify('session/cancel', { sessionId: forkId });
+    client?.close();
+  };
+
+  try {
+    let markExited: () => void = () => {};
+    exited = new Promise<void>((resolve) => { markExited = resolve; });
+    const cwd = request.projectPath || process.cwd();
+    client = await AgyAcpClient.start({
+      cwd,
+      onNotification: (method, params) => {
+        if (method === 'session/update' && forkId && params.sessionId === forkId) {
+          collector.update((params.update ?? {}) as AnyRecord);
+        }
+      },
+      onRequest: (id, method, params) => {
+        if (method === 'session/request_permission') {
+          client?.respond(id, answerAgySideQuestionPermission(params));
+        } else {
+          client?.respondError(id, `Unsupported request: ${method}`);
+        }
+      },
+      onExit: () => markExited(),
+    });
+    if (request.signal.aborted) {
+      return { status: 'error', error: 'aborted', contextBrief: '', answer: '' };
+    }
+    request.signal.addEventListener('abort', onAbort, { once: true });
+
+    const forked = await client.request(
+      'session/fork',
+      { sessionId: request.providerSessionId, cwd, mcpServers: [] },
+      SETUP_TIMEOUT_MS,
+    );
+    forkId = readOptionalString(forked.sessionId) ?? null;
+    if (!forkId) {
+      return { status: 'error', error: 'agy did not return a copy of the session.', contextBrief: '', answer: '' };
+    }
+    activeForks.add(forkId);
+    writeForkRecord(new Set([...readForkRecord(), forkId]));
+
+    const currentModel = readOptionalString((forked.models as AnyRecord | undefined)?.currentModelId);
+    if (request.model && request.model !== currentModel) {
+      await client.request('session/set_model', { sessionId: forkId, modelId: request.model }, SETUP_TIMEOUT_MS);
+    }
+
+    const result = await client.request('session/prompt', {
+      sessionId: forkId,
+      prompt: [{ type: 'text', text: buildScratchInitialPrompt(request.question) }],
+    });
+    const stopReason = readOptionalString(result.stopReason) ?? 'end_turn';
+    const parsed = parser.finish();
+    if (parsed.answer) {
+      return { status: 'done', contextBrief: parsed.contextBrief, answer: parsed.answer };
+    }
+    return { status: 'error', error: `agy returned no answer (${stopReason}).`, contextBrief: parsed.contextBrief, answer: '' };
+  } catch (error) {
+    const parsed = parser.finish();
+    return { status: 'error', error: errorMessage(error), contextBrief: parsed.contextBrief, answer: parsed.answer };
+  } finally {
+    request.signal.removeEventListener('abort', onAbort);
+    if (client?.alive) {
+      client.close();
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, EXIT_WAIT_MS))]);
+    }
+    if (forkId) {
+      await deleteFork(forkId);
+      activeForks.delete(forkId);
+      const deletedId = forkId;
+      writeForkRecord(readForkRecord().filter((id) => id !== deletedId));
+    }
+  }
+}
+
+/**
+ * Answers a follow-up question inside an agy scratch session on a throwaway
+ * fresh ACP session seeded only with the context brief and prior turns.
+ */
+export async function askAgyScratchFollowUp(
+  request: ScratchSessionFollowUpRequest,
+  sink: SideQuestionSink,
+): Promise<SideQuestionOutcome> {
+  const collector = createAgyAnswerCollector(sink);
+  let tempSessionId: string | null = null;
+  let client: AgyAcpClient | null = null;
+  let exited: Promise<void> = Promise.resolve();
+  const onAbort = () => {
+    if (tempSessionId) client?.notify('session/cancel', { sessionId: tempSessionId });
+    client?.close();
+  };
+
+  try {
+    let markExited: () => void = () => {};
+    exited = new Promise<void>((resolve) => { markExited = resolve; });
+    const cwd = request.projectPath || process.cwd();
+    client = await AgyAcpClient.start({
+      cwd,
+      onNotification: (method, params) => {
+        if (method === 'session/update' && tempSessionId && params.sessionId === tempSessionId) {
+          collector.update((params.update ?? {}) as AnyRecord);
+        }
+      },
+      onRequest: (id, method, params) => {
+        if (method === 'session/request_permission') {
+          client?.respond(id, answerAgySideQuestionPermission(params));
+        } else {
+          client?.respondError(id, `Unsupported request: ${method}`);
+        }
+      },
+      onExit: () => markExited(),
+    });
+    if (request.signal.aborted) {
+      return { status: 'error', error: 'aborted', answer: '' };
+    }
+    request.signal.addEventListener('abort', onAbort, { once: true });
+
+    const created = await client.request(
+      'session/new',
+      { cwd, mcpServers: [] },
+      SETUP_TIMEOUT_MS,
+    );
+    tempSessionId = readOptionalString(created.sessionId) ?? null;
+    if (!tempSessionId) {
+      return { status: 'error', error: 'agy did not create a scratch session.', answer: '' };
+    }
+    activeForks.add(tempSessionId);
+    writeForkRecord(new Set([...readForkRecord(), tempSessionId]));
+
+    const currentModel = readOptionalString((created.models as AnyRecord | undefined)?.currentModelId);
+    if (request.model && request.model !== currentModel) {
+      await client.request('session/set_model', { sessionId: tempSessionId, modelId: request.model }, SETUP_TIMEOUT_MS);
+    }
+
+    const result = await client.request('session/prompt', {
+      sessionId: tempSessionId,
+      prompt: [{ type: 'text', text: buildScratchFollowUpPrompt(request.contextBrief, request.history, request.question) }],
+    });
+    const stopReason = readOptionalString(result.stopReason) ?? 'end_turn';
+    if (collector.answer) {
+      return { status: 'done', answer: collector.answer };
+    }
+    return { status: 'error', error: `agy returned no answer (${stopReason}).`, answer: '' };
+  } catch (error) {
+    return { status: 'error', error: errorMessage(error), answer: collector.answer };
+  } finally {
+    request.signal.removeEventListener('abort', onAbort);
+    if (client?.alive) {
+      client.close();
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, EXIT_WAIT_MS))]);
+    }
+    if (tempSessionId) {
+      await deleteFork(tempSessionId);
+      activeForks.delete(tempSessionId);
+      const deletedId = tempSessionId;
       writeForkRecord(readForkRecord().filter((id) => id !== deletedId));
     }
   }

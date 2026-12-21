@@ -7,6 +7,7 @@ import { GitPanel } from '@/modules/git-panel';
 import { PluginTabContent } from '@/modules/plugins';
 import { BrowserUsePanel, useBrowserUseEnabled } from '@/modules/browser-use';
 import { usePaletteOpsRegister } from '@/modules/command-palette';
+import { ScratchSessionView } from '@/modules/scratch-sessions';
 import { TaskMasterPanel, useTaskMasterProjectSync, useTasksSettings } from '@/modules/task-master';
 import type { AppTab, DirectoryRevealRequest, Project, ProjectSession, SessionEstablishedContext, SessionNavigationOptions, SettingsMainTab } from '@/shared/types';
 import { useUiPreferences } from '@/shared/context/UiPreferencesContext';
@@ -41,6 +42,10 @@ type WorkspaceMainProps = {
   onProjectsRefresh: () => void;
   /** Persists a new title for a session; resolves false when the backend refuses it. Used by the header's inline rename. */
   onRenameSession: (sessionId: string, summary: string) => Promise<boolean>;
+  /** Persisted scratch session currently open in the main area, or null when viewing the formal session. */
+  activeScratchSessionId?: string | null;
+  onOpenScratchSession?: (scratchSessionId: string) => void;
+  onCloseScratchSession?: () => void;
 };
 
 /** Rendered by ProjectMainRegion to show the selected project's active tab: chat, files, shell, git, tasks, browser or a plugin. */
@@ -64,6 +69,9 @@ function WorkspaceMain({
   onProjectSelect,
   onProjectsRefresh,
   onRenameSession,
+  activeScratchSessionId = null,
+  onOpenScratchSession,
+  onCloseScratchSession,
 }: WorkspaceMainProps) {
   const preferences = useUiPreferences();
   const { showRawParameters, showThinking, sendByCtrlEnter } = preferences;
@@ -163,10 +171,10 @@ function WorkspaceMain({
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div className={`flex min-h-0 min-w-[200px] flex-col overflow-hidden ${editorExpanded ? 'hidden' : ''} flex-1`}>
-          <div className={`h-full ${activeTab === 'chat' ? 'block' : 'hidden'}`}>
+          <div className={`h-full ${activeTab === 'chat' && !activeScratchSessionId ? 'block' : 'hidden'}`}>
             <WorkspaceErrorBoundary showDetails>
               <ChatInterface
-                isActive={activeTab === 'chat'}
+                isActive={activeTab === 'chat' && !activeScratchSessionId}
                 selectedProject={selectedProject}
                 selectedSession={selectedSession}
                 routeSessionId={routeSessionId}
@@ -183,9 +191,22 @@ function WorkspaceMain({
                 externalMessageUpdate={externalMessageUpdate}
                 newSessionTrigger={newSessionTrigger}
                 onShowAllTasks={tasksEnabled ? showAllTasks : null}
+                onOpenScratchSession={onOpenScratchSession}
               />
             </WorkspaceErrorBoundary>
           </div>
+
+          {activeTab === 'chat' && activeScratchSessionId && selectedSession?.id && (
+            <div className="h-full overflow-hidden">
+              <ScratchSessionView
+                sessionId={selectedSession.id}
+                sessionTitle={selectedSession.summary || selectedSession.name || selectedSession.id}
+                scratchSessionId={activeScratchSessionId}
+                sendByCtrlEnter={sendByCtrlEnter}
+                onBackToMain={() => onCloseScratchSession?.()}
+              />
+            </div>
+          )}
 
           {activeTab === 'files' && (
             <div className="h-full overflow-hidden">

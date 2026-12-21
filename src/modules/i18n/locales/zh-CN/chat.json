@@ -419,6 +419,7 @@
     "pending": "正在回答临时提问",
     "failed": "临时提问失败。",
     "dismiss": "关闭",
+    "continueInScratch": "继续追问",
     "unsupported": "此供应商不支持临时提问。",
     "noSession": "需要先开始对话才能临时提问，当前对话尚未开始。"
   },

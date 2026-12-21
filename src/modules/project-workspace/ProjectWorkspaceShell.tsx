@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useCallback, useState } from 'react';
 
 import ProjectEffects from '@/modules/project-workspace/controllers/ProjectEffects';
 import type { ProjectWorkspaceShellProps } from '@/shared/types';
@@ -14,6 +14,22 @@ function ProjectWorkspaceShell({
   sendMessage,
   navigate,
 }: ProjectWorkspaceShellProps) {
+  // Tracks which persisted scratch session is open in the main area (null = formal session).
+  const [activeScratchSessionId, setActiveScratchSessionId] = useState<string | null>(null);
+
+  const handleOpenScratchSession = useCallback((scratchSessionId: string) => {
+    setActiveScratchSessionId(scratchSessionId);
+  }, []);
+
+  const handleCloseScratchSession = useCallback((scratchSessionId?: string) => {
+    setActiveScratchSessionId((current) => {
+      if (!scratchSessionId || current === scratchSessionId) {
+        return null;
+      }
+      return current;
+    });
+  }, []);
+
   return (
     <div
       className="fixed inset-0 flex bg-background"
@@ -28,12 +44,19 @@ function ProjectWorkspaceShell({
           ws={ws}
           sendMessage={sendMessage}
           navigate={navigate}
+          activeScratchSessionId={activeScratchSessionId}
+          onOpenScratchSession={handleOpenScratchSession}
+          onCloseScratchSession={handleCloseScratchSession}
         />
       </div>
 
       <ProjectCommandPalette />
       {/* Last flex child on purpose: when pinned it docks to the right of the main region. */}
-      <ProjectQuickSettingsRegion />
+      <ProjectQuickSettingsRegion
+        activeScratchSessionId={activeScratchSessionId}
+        onOpenScratchSession={handleOpenScratchSession}
+        onCloseScratchSession={handleCloseScratchSession}
+      />
     </div>
   );
 }

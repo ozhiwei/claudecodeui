@@ -1,8 +1,14 @@
-import { memo, useCallback } from 'react';
+import { memo, useCallback, useEffect } from 'react';
 
 import { useProjectMainState } from '@/modules/project-workspace/context/ProjectsStateContext';
-import type { SessionEstablishedContext, SessionNavigationOptions,ProjectWorkspaceShellProps } from '@/shared/types';
+import type { SessionEstablishedContext, SessionNavigationOptions, ProjectWorkspaceShellProps } from '@/shared/types';
 import WorkspaceMain from '@/modules/project-workspace/WorkspaceMain';
+
+type ProjectMainRegionProps = ProjectWorkspaceShellProps & {
+  activeScratchSessionId: string | null;
+  onOpenScratchSession: (scratchSessionId: string) => void;
+  onCloseScratchSession: (scratchSessionId?: string) => void;
+};
 
 /** Rendered by ProjectWorkspaceShell to bind this module's project state to WorkspaceMain. */
 function ProjectMainRegion({
@@ -10,7 +16,10 @@ function ProjectMainRegion({
   ws,
   sendMessage,
   navigate,
-}: ProjectWorkspaceShellProps) {
+  activeScratchSessionId,
+  onOpenScratchSession,
+  onCloseScratchSession,
+}: ProjectMainRegionProps) {
   const {
     selectedProject,
     selectedSession,
@@ -51,6 +60,11 @@ function ProjectMainRegion({
     void refreshProjectsSilently();
   }, [refreshProjectsSilently]);
 
+  // Leaving or switching the formal session closes any open scratch session view.
+  useEffect(() => {
+    onCloseScratchSession();
+  }, [onCloseScratchSession, selectedSession?.id]);
+
   return (
     <WorkspaceMain
       selectedProject={selectedProject}
@@ -72,6 +86,9 @@ function ProjectMainRegion({
       onProjectSelect={handleProjectSelect}
       onProjectsRefresh={handleProjectsRefresh}
       onRenameSession={renameSession}
+      activeScratchSessionId={activeScratchSessionId}
+      onOpenScratchSession={onOpenScratchSession}
+      onCloseScratchSession={onCloseScratchSession}
     />
   );
 }

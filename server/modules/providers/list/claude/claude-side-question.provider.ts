@@ -1,11 +1,21 @@
 import { query } from '@anthropic-ai/claude-agent-sdk';
 
 import { resolveClaudeCodeExecutablePath } from '@/shared/claude-cli-path.js';
-import { errorMessage, SIDE_QUESTION_ANSWER_SEPARATOR } from '@/shared/utils.js';
+import {
+  buildScratchFollowUpPrompt,
+  buildScratchInitialPrompt,
+  createScratchInitialParser,
+  errorMessage,
+  SIDE_QUESTION_ANSWER_SEPARATOR,
+} from '@/shared/utils.js';
 import type {
   AnyRecord,
   BackgroundTaskSummary,
   ProviderRuntimeContext,
+  ScratchSessionFollowUpRequest,
+  ScratchSessionInitialOutcome,
+  ScratchSessionInitialRequest,
+  ScratchSessionInitialSink,
   SideQuestionOutcome,
   SideQuestionRequest,
   SideQuestionSink,
@@ -227,4 +237,85 @@ export async function askClaudeSideQuestion(
     // pick its own default instead of sending another provider's model id.
     model: request.model || undefined,
   }, createQueryFn);
+}
+
+/**
+ * Starts a Claude scratch session on a read-only fork of the formal session,
+ * producing both a question-scoped context brief and the opening answer.
+ */
+export async function askClaudeScratchInitial(
+  request: ScratchSessionInitialRequest,
+  sink: ScratchSessionInitialSink,
+  deps: {
+    createQuery?: ProviderRuntimeContext['createQuery'];
+    liveTasks: BackgroundTaskSummary[];
+    now?: () => number;
+  },
+): Promise<ScratchSessionInitialOutcome> {
+  const createQueryFn = deps.createQuery
+    ?? (query as unknown as NonNullable<ProviderRuntimeContext['createQuery']>);
+  const now = deps.now ?? Date.now;
+  const promptText = `${buildLiveTasksNote(deps.liveTasks, now)}\n\n${buildScratchInitialPrompt(request.question)}`;
+  const parser = createScratchInitialParser(sink);
+
+  const outcome = await runSideQuestionQuery(
+    request,
+    { delta: (text) => parser.push(text) },
+    promptText,
+    {
+      resume: request.providerSessionId ?? undefined,
+      forkSession: true,
+      model: request.model || undefined,
+    },
+    createQueryFn,
+  );
+
+  const parsed = parser.finish();
+  if (outcome.status === 'done') {
+    return {
+      status: 'done',
+      contextBrief: parsed.contextBrief,
+      answer: parsed.answer || outcome.answer,
+    };
+  }
+  return {
+    status: 'error',
+    error: outcome.error,
+    contextBrief: parsed.contextBrief,
+    answer: parsed.answer,
+  };
+}
+
+/**
+ * Answers a follow-up question inside a Claude scratch session using a fresh,
+ * non-persisted read-only query seeded only with the context brief and prior
+ * scratch turns.
+ */
+export async function askClaudeScratchFollowUp(
+  request: ScratchSessionFollowUpRequest,
+  sink: SideQuestionSink,
+  deps: {
+    createQuery?: ProviderRuntimeContext['createQuery'];
+  },
+): Promise<SideQuestionOutcome> {
+  const createQueryFn = deps.createQuery
+    ?? (query as unknown as NonNullable<ProviderRuntimeContext['createQuery']>);
+  const promptText = buildScratchFollowUpPrompt(request.contextBrief, request.history, request.question);
+
+  return runSideQuestionQuery(
+    {
+      appSessionId: request.appSessionId,
+      providerSessionId: null,
+      projectPath: request.projectPath,
+      question: request.question,
+      model: request.model,
+      signal: request.signal,
+    },
+    sink,
+    promptText,
+    {
+      model: request.model || undefined,
+    },
+    createQueryFn,
+  );
 }

@@ -57,6 +57,7 @@ type ChatInterfaceProps = {
   newSessionTrigger?: number;
   onTaskClick?: (...args: unknown[]) => void;
   onShowAllTasks?: (() => void) | null;
+  onOpenScratchSession?: (scratchSessionId: string) => void;
 };
 
 /**
@@ -82,6 +83,7 @@ function ChatInterface({
   externalMessageUpdate,
   newSessionTrigger,
   onShowAllTasks,
+  onOpenScratchSession,
 }: ChatInterfaceProps) {
   const { tasksEnabled, isTaskMasterInstalled } = useTasksSettings();
   const { subscribe, isConnected } = useWebSocket();
@@ -677,6 +679,7 @@ function ChatInterface({
               onQuoteInReply={handleQuoteInReply}
               onQuoteInNewSession={onStartNewSession ? handleQuoteInNewSession : undefined}
               onOpenQuoteSource={handleOpenQuoteSource}
+              onOpenScratchSession={onOpenScratchSession}
             />
           </TranscriptSessionContext.Provider>
         </MarkdownWorkspaceContext.Provider>

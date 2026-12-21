@@ -11,6 +11,7 @@ import { useQuickSettingsPanelState } from '@/modules/quick-settings-panel/hooks
 import type {
   PreferenceToggleKey,
   Project,
+  ProjectSession,
   QuickSettingsPreferences,
   SlashCommand,
 } from '@/shared/types';
@@ -19,17 +20,31 @@ import QuickSettingsCommandsTab from '@/modules/quick-settings-panel/QuickSettin
 import QuickSettingsContent from '@/modules/quick-settings-panel/QuickSettingsContent';
 import QuickSettingsHandle from '@/modules/quick-settings-panel/QuickSettingsHandle';
 import QuickSettingsPanelHeader from '@/modules/quick-settings-panel/QuickSettingsPanelHeader';
+import QuickSettingsScratchTab from '@/modules/quick-settings-panel/QuickSettingsScratchTab';
 import QuickSettingsTabs from '@/modules/quick-settings-panel/QuickSettingsTabs';
 
 type QuickSettingsPanelViewProps = {
   selectedProject: Project | null;
+  selectedSession?: ProjectSession | null;
+  showScratchTab?: boolean;
+  activeScratchSessionId?: string | null;
+  onOpenScratchSession?: (scratchSessionId: string) => void;
+  onCloseScratchSession?: (scratchSessionId: string) => void;
   // Receives a command picked on the Commands tab; the caller decides where
   // it goes (the project workspace hands it to the chat composer).
   onInsertCommand?: (command: SlashCommand) => void;
 };
 
 /** Exported as QuickSettingsPanel and rendered by the project-workspace module as its quick settings drawer — an overlay by default, docked into the workspace row when pinned. */
-function QuickSettingsPanelView({ selectedProject, onInsertCommand }: QuickSettingsPanelViewProps) {
+function QuickSettingsPanelView({
+  selectedProject,
+  selectedSession = null,
+  showScratchTab = false,
+  activeScratchSessionId = null,
+  onOpenScratchSession,
+  onCloseScratchSession,
+  onInsertCommand,
+}: QuickSettingsPanelViewProps) {
   const { isMobile } = useDeviceSettings({ trackPWA: false });
   const canPin = !isMobile;
   const {
@@ -105,6 +120,25 @@ function QuickSettingsPanelView({ selectedProject, onInsertCommand }: QuickSetti
     [close, isPinned, onInsertCommand],
   );
 
+  const handleOpenScratchSession = useCallback(
+    (scratchSessionId: string) => {
+      onOpenScratchSession?.(scratchSessionId);
+      if (!isPinned) {
+        close();
+      }
+    },
+    [close, isPinned, onOpenScratchSession],
+  );
+
+  const handleCloseScratchSession = useCallback(
+    (scratchSessionId: string) => {
+      onCloseScratchSession?.(scratchSessionId);
+    },
+    [onCloseScratchSession],
+  );
+
+  const effectiveTab = activeTab === 'scratch' && !showScratchTab ? 'settings' : activeTab;
+
   // Escape dismisses an open overlay. The overlay is the topmost layer, so it
   // must see the key before the handlers underneath it — the chat's
   // capture-phase abort-on-Escape and the editor's close-on-Escape — and
@@ -138,26 +172,38 @@ function QuickSettingsPanelView({ selectedProject, onInsertCommand }: QuickSetti
         onTogglePin={togglePin}
         onClose={close}
       />
-      <QuickSettingsTabs activeTab={activeTab} onSelectTab={selectTab} />
+      <QuickSettingsTabs
+        activeTab={effectiveTab}
+        showScratchTab={showScratchTab}
+        onSelectTab={selectTab}
+      />
       <div
         role="tabpanel"
-        id={getQuickSettingsTabPanelId(activeTab)}
-        aria-labelledby={getQuickSettingsTabId(activeTab)}
+        id={getQuickSettingsTabPanelId(effectiveTab)}
+        aria-labelledby={getQuickSettingsTabId(effectiveTab)}
         className="flex min-h-0 flex-1 flex-col"
       >
-        {activeTab === 'settings' ? (
+        {effectiveTab === 'settings' ? (
           <QuickSettingsContent
             isDarkMode={isDarkMode}
             preferences={quickSettingsPreferences}
             onPreferenceChange={handlePreferenceChange}
           />
-        ) : (
+        ) : effectiveTab === 'commands' ? (
           <QuickSettingsCommandsTab
             hasProject={selectedProject !== null}
             commands={commands}
             isLoading={isLoadingCommands}
             hasError={commandsError}
             onInsertCommand={handleInsertCommand}
+          />
+        ) : (
+          <QuickSettingsScratchTab
+            sessionId={selectedSession?.id ?? null}
+            enabled={Boolean(isOpen && showScratchTab && selectedSession?.id)}
+            activeScratchSessionId={activeScratchSessionId}
+            onOpenScratchSession={handleOpenScratchSession}
+            onCloseScratchSession={handleCloseScratchSession}
           />
         )}
       </div>

@@ -45,6 +45,7 @@ type MessageComponentProps = {
    * along because the source is looked for among the replies before it.
    */
   onOpenQuoteSource?: (reference: QuoteReference, message: ChatMessage) => void;
+  onOpenScratchSession?: (scratchSessionId: string) => void;
 };
 
 const COPY_HIDDEN_TOOL_NAMES = new Set(['Bash', 'Edit', 'Write', 'ApplyPatch']);
@@ -68,7 +69,7 @@ function SideQuestionDismissButton({ label, onDismiss }: { label: string; onDism
  * Rendered by chat's ChatMessagesPane and ToolGroupContainer to draw one
  * transcript entry — user turn, assistant turn, or a tool call and its result.
  */
-const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, showRawParameters, showThinking, selectedProject, provider, onEditMessage, onForkFromMessage, onOpenQuoteSource }: MessageComponentProps) => {
+const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, showRawParameters, showThinking, selectedProject, provider, onEditMessage, onForkFromMessage, onOpenQuoteSource, onOpenScratchSession }: MessageComponentProps) => {
   const { t } = useTranslation('chat');
   // A side question never groups with its neighbours: it is drawn as its own
   // tinted aside regardless of what came before or after it.
@@ -158,7 +159,18 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
                 </Markdown>
               )}
             </div>
-            <div className="mt-1 text-xs text-muted-foreground">{formattedTime}</div>
+            <div className="mt-1 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>{formattedTime}</span>
+              {!isExporting && message.sideQuestion.scratchSessionId && onOpenScratchSession && (
+                <button
+                  type="button"
+                  onClick={() => onOpenScratchSession(message.sideQuestion!.scratchSessionId!)}
+                  className="font-medium text-purple-600 transition-colors hover:text-purple-700 hover:underline dark:text-purple-400 dark:hover:text-purple-300"
+                >
+                  {t('sideQuestion.continueInScratch')}
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <div className={`${railClassName} rounded-t-lg pb-1.5 pt-2`}>

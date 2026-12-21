@@ -1737,3 +1737,227 @@ export const formatBedrockGeography = (profileId: string, vendor: string): strin
   const geography = profileId.slice(0, vendorIndex);
   return geography === 'global' ? 'Global' : geography.toUpperCase();
 };
+
+// ---------------------------
+//----------------- SCRATCH SESSION PROMPTS & PARSER ------------
+const BRIEF_OPEN = '<context_brief>';
+const BRIEF_CLOSE = '</context_brief>';
+const ANSWER_OPEN = '<answer>';
+const ANSWER_CLOSE = '</answer>';
+
+/**
+ * Builds the prompt for the opening turn of a scratch session on a read-only
+ * fork of the formal session. Instructs the model to extract only the context
+ * relevant to this question into `<context_brief>`, then answer in `<answer>`.
+ *
+ * Used by both the Claude and agy scratch-session providers.
+ */
+export function buildScratchInitialPrompt(question: string): string {
+  return [
+    'This is the opening question of a read-only scratch session branched from the main conversation.',
+    'Do not modify any files or run mutating commands.',
+    'Respond in the same language as the question, using EXACTLY these two XML tags in order:',
+    '',
+    '<context_brief>',
+    'Write a concise, self-contained summary of ONLY the facts, code, decisions, or context from the main conversation that are directly relevant to answering this question and likely follow-ups. Omit everything unrelated to this question.',
+    '</context_brief>',
+    '<answer>',
+    'Answer the question directly and concisely. If you must inspect files, only use read-only tools.',
+    '</answer>',
+    '',
+    `Question: ${question}`,
+  ].join('\n');
+}
+
+/**
+ * Builds the stateless prompt for a follow-up turn inside a scratch session,
+ * containing only its context brief, prior scratch Q&A turns, and the new
+ * follow-up question.
+ *
+ * Used by both the Claude and agy scratch-session providers.
+ */
+export function buildScratchFollowUpPrompt(
+  contextBrief: string,
+  history: Array<{ role: 'user' | 'assistant'; content: string }>,
+  question: string,
+): string {
+  const parts: string[] = [
+    'This is a read-only scratch session. Do not modify any files or run mutating commands.',
+    'Answer concisely in the same language as the user question. If you must look something up, only use read-only tools.',
+  ];
+  if (contextBrief.trim()) {
+    parts.push('', '<context_brief>', contextBrief.trim(), '</context_brief>');
+  }
+  if (history.length > 0) {
+    parts.push('', '<scratch_history>');
+    for (const turn of history) {
+      const label = turn.role === 'user' ? 'User' : 'Assistant';
+      parts.push(`${label}: ${turn.content}`);
+    }
+    parts.push('</scratch_history>');
+  }
+  parts.push('', `Follow-up question: ${question}`);
+  return parts.join('\n');
+}
+
+/**
+ * Computes the length of the longest suffix of `text` that is a proper prefix
+ * of `tag`, so streaming chunks split mid-tag are held back until complete.
+ */
+function partialTagSuffixLength(text: string, tag: string): number {
+  const maxCheck = Math.min(text.length, tag.length - 1);
+  for (let len = maxCheck; len > 0; len--) {
+    if (text.endsWith(tag.slice(0, len))) {
+      return len;
+    }
+  }
+  return 0;
+}
+
+/**
+ * Incremental parser for `<context_brief>...</context_brief>` followed by
+ * `<answer>...</answer>`. Streams answer chunks immediately to `sink.delta`
+ * and reports the extracted brief via `sink.brief` as soon as it closes.
+ * If the model omits the XML tags, `finish()` falls back to treating all raw
+ * output as the answer so the user never sees an empty response.
+ *
+ * Used by both the Claude and agy scratch-session providers.
+ */
+export function createScratchInitialParser(sink: {
+  brief(text: string): void;
+  delta(text: string): void;
+}) {
+  type State = 'before_brief' | 'in_brief' | 'before_answer' | 'in_answer' | 'done';
+  let state: State = 'before_brief';
+  let buffer = '';
+  let raw = '';
+  let contextBrief = '';
+  let answer = '';
+  let briefEmitted = false;
+
+  function emitAnswerDelta(text: string): void {
+    if (!text) return;
+    answer += text;
+    sink.delta(text);
+  }
+
+  function process(): void {
+    // Loop until the remaining buffer needs more input.
+    while (buffer.length > 0 && state !== 'done') {
+      if (state === 'before_brief') {
+        const briefIdx = buffer.indexOf(BRIEF_OPEN);
+        const answerIdx = buffer.indexOf(ANSWER_OPEN);
+        if (briefIdx !== -1 && (answerIdx === -1 || briefIdx < answerIdx)) {
+          buffer = buffer.slice(briefIdx + BRIEF_OPEN.length);
+          state = 'in_brief';
+          continue;
+        }
+        if (answerIdx !== -1) {
+          buffer = buffer.slice(answerIdx + ANSWER_OPEN.length);
+          state = 'in_answer';
+          continue;
+        }
+        // Keep only a possible partial prefix of `<context_brief>` or `<answer>`.
+        const keep = Math.max(
+          partialTagSuffixLength(buffer, BRIEF_OPEN),
+          partialTagSuffixLength(buffer, ANSWER_OPEN),
+        );
+        buffer = keep > 0 ? buffer.slice(buffer.length - keep) : '';
+        return;
+      }
+
+      if (state === 'in_brief') {
+        const closeIdx = buffer.indexOf(BRIEF_CLOSE);
+        if (closeIdx !== -1) {
+          contextBrief += buffer.slice(0, closeIdx);
+          buffer = buffer.slice(closeIdx + BRIEF_CLOSE.length);
+          contextBrief = contextBrief.trim();
+          briefEmitted = true;
+          sink.brief(contextBrief);
+          state = 'before_answer';
+          continue;
+        }
+        const keep = partialTagSuffixLength(buffer, BRIEF_CLOSE);
+        const safeEnd = buffer.length - keep;
+        if (safeEnd > 0) {
+          contextBrief += buffer.slice(0, safeEnd);
+          buffer = buffer.slice(safeEnd);
+        }
+        return;
+      }
+
+      if (state === 'before_answer') {
+        const openIdx = buffer.indexOf(ANSWER_OPEN);
+        if (openIdx !== -1) {
+          buffer = buffer.slice(openIdx + ANSWER_OPEN.length);
+          state = 'in_answer';
+          continue;
+        }
+        const keep = partialTagSuffixLength(buffer, ANSWER_OPEN);
+        buffer = keep > 0 ? buffer.slice(buffer.length - keep) : '';
+        return;
+      }
+
+      if (state === 'in_answer') {
+        const closeIdx = buffer.indexOf(ANSWER_CLOSE);
+        if (closeIdx !== -1) {
+          const piece = buffer.slice(0, closeIdx);
+          const trimmedPiece = answer.length === 0 ? piece.replace(/^\r?\n+/, '') : piece;
+          emitAnswerDelta(trimmedPiece);
+          buffer = buffer.slice(closeIdx + ANSWER_CLOSE.length);
+          state = 'done';
+          continue;
+        }
+        const keep = partialTagSuffixLength(buffer, ANSWER_CLOSE);
+        const safeEnd = buffer.length - keep;
+        if (safeEnd > 0) {
+          const piece = buffer.slice(0, safeEnd);
+          const trimmedPiece = answer.length === 0 ? piece.replace(/^\r?\n+/, '') : piece;
+          emitAnswerDelta(trimmedPiece);
+          buffer = buffer.slice(safeEnd);
+        }
+        return;
+      }
+    }
+  }
+
+  return {
+    push(chunk: string): void {
+      if (!chunk) return;
+      raw += chunk;
+      buffer += chunk;
+      process();
+    },
+
+    finish(): { contextBrief: string; answer: string } {
+      if (state === 'in_brief') {
+        contextBrief = (contextBrief + buffer).trim();
+        buffer = '';
+        if (!briefEmitted && contextBrief) {
+          briefEmitted = true;
+          sink.brief(contextBrief);
+        }
+      } else if (state === 'in_answer') {
+        const piece = answer.length === 0 ? buffer.replace(/^\r?\n+/, '') : buffer;
+        emitAnswerDelta(piece);
+        buffer = '';
+      }
+
+      // Fallback: model omitted `<answer>` tags entirely.
+      if (!answer.trim()) {
+        const fallback = raw
+          .replace(/<context_brief>[\s\S]*?<\/context_brief>/g, '')
+          .replace(/<\/?answer>/g, '')
+          .trim();
+        if (fallback) {
+          emitAnswerDelta(fallback);
+        }
+      }
+
+      return {
+        contextBrief: contextBrief.trim(),
+        answer: answer.trim(),
+      };
+    },
+  };
+}

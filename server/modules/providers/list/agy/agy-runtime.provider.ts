@@ -31,7 +31,11 @@ import type {
 import { createCompleteMessage, createNormalizedMessage, readOptionalString } from '@/shared/utils.js';
 
 import { AgyAcpClient } from './agy-acp-client.js';
-import { askAgySideQuestion } from './agy-side-question.provider.js';
+import {
+  askAgyScratchFollowUp,
+  askAgyScratchInitial,
+  askAgySideQuestion,
+} from './agy-side-question.provider.js';
 import { createAgyTurnBuffer, mapAgyToolCall } from './agy-sessions.provider.js';
 import type { AgyTurnBuffer } from './agy-sessions.provider.js';
 
@@ -403,6 +407,8 @@ export const agyRuntime: IProviderRuntime = {
   run: runAgy,
   abort: abortAgy,
   askSideQuestion: askAgySideQuestion,
+  askScratchInitial: askAgyScratchInitial,
+  askScratchFollowUp: askAgyScratchFollowUp,
   permissions: {
     resolve: resolvePermission,
     listPending: listPendingPermissions,
