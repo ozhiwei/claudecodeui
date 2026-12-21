@@ -230,6 +230,44 @@ export default function SidebarContent({
     activeProject && projectListProps.sessionSelection?.projectId === activeProject.projectId
       ? projectListProps.sessionSelection.sessionIds
       : null;
+  const activeProjectSelectableSessionIds = useMemo(() => {
+    if (!activeProject) {
+      return [];
+    }
+    return activeProjectSessions
+      .filter((session) => !(projectListProps.activeSessions.has(session.id) && !projectListProps.backgroundSessionIds.has(session.id)))
+      .map((session) => session.id);
+  }, [activeProject, activeProjectSessions, projectListProps.activeSessions, projectListProps.backgroundSessionIds]);
+  const isSelectingActiveProjectSessions = activeProjectSelectedSessionIds !== null;
+  const canStartActiveProjectSelection = Boolean(
+    activeProject
+    && projectListProps.initialSessionsLoaded.has(activeProject.projectId)
+    && activeProjectSelectableSessionIds.length > 0,
+  );
+  const allLoadedActiveProjectSessionsSelected =
+    activeProjectSelectableSessionIds.length > 0
+    && activeProjectSelectableSessionIds.every((id) => activeProjectSelectedSessionIds?.has(id));
+  const handleToggleOrSelectAllActiveProjectSessions = activeProject
+    ? () => {
+        if (!isSelectingActiveProjectSessions) {
+          projectListProps.onSetSessionSelection({
+            projectId: activeProject.projectId,
+            sessionIds: new Set(),
+          });
+          return;
+        }
+        projectListProps.onSetSessionSelection({
+          projectId: activeProject.projectId,
+          sessionIds: new Set(allLoadedActiveProjectSessionsSelected ? [] : activeProjectSelectableSessionIds),
+        });
+      }
+    : undefined;
+  const handleNewSessionInActiveProject = activeProject
+    ? () => {
+        projectListProps.onProjectSelect(activeProject);
+        projectListProps.onNewSession(activeProject);
+      }
+    : undefined;
 
   const archiveSessionsId = (projectKey: string) => `${archiveId}-${encodeURIComponent(projectKey)}`;
 
@@ -280,6 +318,13 @@ export default function SidebarContent({
         isArchivedSessionsLoading={isArchivedSessionsLoading}
         activeProject={activeProject}
         onExitProject={onExitProject}
+        onNewSessionInActiveProject={handleNewSessionInActiveProject}
+        isSelectingSessions={isSelectingActiveProjectSessions}
+        canStartSessionSelection={canStartActiveProjectSelection}
+        allLoadedSessionsSelected={allLoadedActiveProjectSessionsSelected}
+        hasMoreActiveProjectSessions={Boolean(activeProject && !normalizedProjectSessionSearch && activeProject.sessionMeta?.hasMore)}
+        onToggleOrSelectAllSessions={handleToggleOrSelectAllActiveProjectSessions}
+        onCancelSessionSelection={projectListProps.onCancelSessionSelection}
         isSearchOpen={isSearchOpen}
         onToggleSearch={onToggleSearch}
         onCloseSearch={onCloseSearch}

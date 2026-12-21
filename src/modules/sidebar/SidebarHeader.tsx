@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ArrowLeft, FolderPlus, Plus, RefreshCw, Search, Settings, X, PanelLeftClose } from 'lucide-react';
+import { ArrowLeft, CheckCheck, CheckSquare, FolderPlus, Plus, RefreshCw, Search, Settings, X, PanelLeftClose } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
 import { Button, Input } from '@/shared/ui';
@@ -18,6 +18,13 @@ type SidebarHeaderProps = {
   isArchivedSessionsLoading: boolean;
   activeProject: Project | null;
   onExitProject: () => void;
+  onNewSessionInActiveProject?: () => void;
+  isSelectingSessions?: boolean;
+  canStartSessionSelection?: boolean;
+  allLoadedSessionsSelected?: boolean;
+  hasMoreActiveProjectSessions?: boolean;
+  onToggleOrSelectAllSessions?: () => void;
+  onCancelSessionSelection?: () => void;
   isSearchOpen: boolean;
   onToggleSearch: () => void;
   onCloseSearch: () => void;
@@ -64,6 +71,13 @@ export default function SidebarHeader({
   isArchivedSessionsLoading,
   activeProject,
   onExitProject,
+  onNewSessionInActiveProject,
+  isSelectingSessions = false,
+  canStartSessionSelection = false,
+  allLoadedSessionsSelected = false,
+  hasMoreActiveProjectSessions = false,
+  onToggleOrSelectAllSessions,
+  onCancelSessionSelection,
   isSearchOpen,
   onToggleSearch,
   onCloseSearch,
@@ -119,6 +133,12 @@ export default function SidebarHeader({
 
   const backLabel = t('navigation.backToProjects', 'Back to projects');
   const searchToggleLabel = t('tooltips.search', 'Search');
+  const selectAllLabel = allLoadedSessionsSelected
+    ? t('sessions.clearSelection')
+    : hasMoreActiveProjectSessions
+      ? t('sessions.selectAllLoaded')
+      : t('sessions.selectAll');
+  const selectionButtonLabel = isSelectingSessions ? selectAllLabel : t('sessions.select');
 
   return (
     <div className="flex-shrink-0">
@@ -222,6 +242,55 @@ export default function SidebarHeader({
                 >
                   {activeProject.displayName}
                 </span>
+                <div className="flex flex-shrink-0 items-center gap-0.5">
+                  {(isSelectingSessions || canStartSessionSelection) && onToggleOrSelectAllSessions && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className={cn(
+                        'h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-accent/80 hover:text-foreground',
+                        isSelectingSessions && allLoadedSessionsSelected && 'bg-accent text-foreground',
+                      )}
+                      onClick={onToggleOrSelectAllSessions}
+                      disabled={isSelectingSessions && !canStartSessionSelection}
+                      aria-label={selectionButtonLabel}
+                      title={selectionButtonLabel}
+                    >
+                      {isSelectingSessions ? (
+                        <CheckCheck className="h-3.5 w-3.5" />
+                      ) : (
+                        <CheckSquare className="h-3.5 w-3.5" />
+                      )}
+                    </Button>
+                  )}
+                  {isSelectingSessions ? (
+                    onCancelSessionSelection && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-accent/80 hover:text-foreground"
+                        onClick={onCancelSessionSelection}
+                        aria-label={t('actions.cancel')}
+                        title={t('actions.cancel')}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                    )
+                  ) : (
+                    onNewSessionInActiveProject && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-accent/80 hover:text-foreground"
+                        onClick={onNewSessionInActiveProject}
+                        aria-label={t('sessions.newSession')}
+                        title={t('sessions.newSession')}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </Button>
+                    )
+                  )}
+                </div>
               </div>
             ) : (
               showSearchTools && (
@@ -345,6 +414,52 @@ export default function SidebarHeader({
                 >
                   {activeProject.displayName}
                 </span>
+                <div className="flex flex-shrink-0 items-center gap-1.5">
+                  {(isSelectingSessions || canStartSessionSelection) && onToggleOrSelectAllSessions && (
+                    <button
+                      type="button"
+                      className={cn(
+                        'flex h-8 w-8 items-center justify-center rounded-lg bg-muted/50 text-muted-foreground transition-all active:scale-95',
+                        isSelectingSessions && allLoadedSessionsSelected && 'bg-accent text-foreground',
+                      )}
+                      onClick={onToggleOrSelectAllSessions}
+                      disabled={isSelectingSessions && !canStartSessionSelection}
+                      aria-label={selectionButtonLabel}
+                      title={selectionButtonLabel}
+                    >
+                      {isSelectingSessions ? (
+                        <CheckCheck className="h-4 w-4" />
+                      ) : (
+                        <CheckSquare className="h-4 w-4" />
+                      )}
+                    </button>
+                  )}
+                  {isSelectingSessions ? (
+                    onCancelSessionSelection && (
+                      <button
+                        type="button"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted/50 text-muted-foreground transition-all active:scale-95"
+                        onClick={onCancelSessionSelection}
+                        aria-label={t('actions.cancel')}
+                        title={t('actions.cancel')}
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )
+                  ) : (
+                    onNewSessionInActiveProject && (
+                      <button
+                        type="button"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/90 text-primary-foreground transition-all active:scale-95"
+                        onClick={onNewSessionInActiveProject}
+                        aria-label={t('sessions.newSession')}
+                        title={t('sessions.newSession')}
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
+                    )
+                  )}
+                </div>
               </div>
             ) : (
               showSearchTools && (

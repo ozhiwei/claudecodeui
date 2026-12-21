@@ -205,7 +205,7 @@ export default function SidebarProjectSessions({
 
   return (
     <div className={cn('space-y-1', standalone ? 'px-1' : 'ml-1.5 border-l border-border/70 pl-1.5')}>
-      {isCompact ? (
+      {!standalone && (isCompact ? (
         <div className="px-3 pb-1 pt-1">
           <button
             className="flex h-8 w-full items-center justify-center gap-2 rounded-md bg-primary text-xs font-medium text-primary-foreground transition-all duration-150 hover:bg-primary/90 active:scale-[0.98]"
@@ -231,9 +231,24 @@ export default function SidebarProjectSessions({
           <Plus className="h-3 w-3" />
           {t('sessions.newSession')}
         </Button>
-      )}
+      ))}
 
-      {(isSelecting || (initialSessionsLoaded && selectableSessionIds.length > 0)) && (
+      {standalone ? (
+        isSelecting && (
+          <div className={cn('pb-1', isCompact && 'px-3')}>
+            <Button
+              variant="destructive"
+              size="sm"
+              className="h-8 w-full justify-center gap-2 bg-red-600 text-xs font-medium text-white hover:bg-red-700"
+              onClick={() => onDeleteSelectedSessions(effectiveSelectedIds)}
+              disabled={effectiveSelectedIds.length === 0}
+            >
+              <Trash2 className="h-3 w-3" />
+              {t('sessions.deleteSelected', { count: effectiveSelectedIds.length })}
+            </Button>
+          </div>
+        )
+      ) : (isSelecting || (initialSessionsLoaded && selectableSessionIds.length > 0)) && (
         <div className={cn('space-y-1', isCompact && 'px-3')}>
           {isSelecting ? (
             <>

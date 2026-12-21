@@ -219,3 +219,53 @@ test('drilled-in project view shows only that project sessions, a back button, a
   assert.ok(screen.getByText('Add dark mode'));
   assert.equal(screen.queryByText('Fix login bug'), null);
 });
+
+test('drilled-in header places multi-select and new-session buttons beside back, and multi-select becomes select-all', () => {
+  const onProjectSelect = vi.fn();
+  const onNewSession = vi.fn();
+  const onSetSessionSelection = vi.fn();
+  const onCancelSessionSelection = vi.fn();
+
+  const baseProps = makeContentProps({ activeProject: PROJECT_ALPHA });
+  baseProps.projectListProps = {
+    ...baseProps.projectListProps,
+    onProjectSelect,
+    onNewSession,
+    onSetSessionSelection,
+    onCancelSessionSelection,
+  };
+
+  const { rerender } = render(React.createElement(SidebarContent, baseProps));
+
+  // New session button is in the header bar (not duplicated as a list button).
+  const newSessionButtons = screen.getAllByLabelText('sessions.newSession');
+  fireEvent.click(newSessionButtons[0]);
+  assert.equal(onProjectSelect.mock.calls.length, 1);
+  assert.equal(onNewSession.mock.calls.length, 1);
+
+  // Clicking Select enters multi-select mode.
+  const selectButtons = screen.getAllByLabelText('sessions.select');
+  fireEvent.click(selectButtons[0]);
+  assert.equal(onSetSessionSelection.mock.calls.length, 1);
+  assert.deepEqual([...onSetSessionSelection.mock.calls[0][0].sessionIds], []);
+
+  // In multi-select mode, the Select button becomes Select All and Cancel is shown.
+  rerender(
+    React.createElement(SidebarContent, {
+      ...baseProps,
+      projectListProps: {
+        ...baseProps.projectListProps,
+        sessionSelection: { projectId: 'alpha', sessionIds: new Set<string>() },
+      },
+    }),
+  );
+
+  assert.equal(screen.queryByLabelText('sessions.select'), null);
+  const selectAllButtons = screen.getAllByLabelText('sessions.selectAll');
+  fireEvent.click(selectAllButtons[0]);
+  assert.deepEqual([...onSetSessionSelection.mock.calls[1][0].sessionIds], ['alpha-s1', 'alpha-s2']);
+
+  const cancelButtons = screen.getAllByLabelText('actions.cancel');
+  fireEvent.click(cancelButtons[0]);
+  assert.equal(onCancelSessionSelection.mock.calls.length, 1);
+});
