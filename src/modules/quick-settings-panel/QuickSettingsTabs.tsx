@@ -16,6 +16,8 @@ const BASE_TABS: TabDefinition[] = [
   { id: 'commands', labelKey: 'quickSettings.tabs.commands', icon: Terminal },
 ];
 
+// Scratch sessions come first: it is the panel's default tab when supported.
+
 const SCRATCH_TAB: TabDefinition = {
   id: 'scratch',
   labelKey: 'quickSettings.tabs.scratch',
@@ -35,7 +37,7 @@ export default function QuickSettingsTabs({
   onSelectTab,
 }: QuickSettingsTabsProps) {
   const { t } = useTranslation('settings');
-  const tabs = showScratchTab ? [...BASE_TABS, SCRATCH_TAB] : BASE_TABS;
+  const tabs = showScratchTab ? [SCRATCH_TAB, ...BASE_TABS] : BASE_TABS;
 
   // Arrow keys move between tabs as a tablist expects; the active tab is the
   // only one in the tab order, so focus follows the selection.

@@ -28,35 +28,41 @@ beforeEach(() => {
 });
 
 test('no stored entry yields the defaults', () => {
-  assert.deepEqual(readStoredQuickSettingsPanelState(), { pinned: false, tab: 'settings' });
+  assert.deepEqual(readStoredQuickSettingsPanelState(), { pinned: false, tab: 'scratch' });
 });
 
 test('a stored pin and tab are read back', () => {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: true, tab: 'commands' }));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: true, tab: 'commands', tabVersion: 2 }));
 
   assert.deepEqual(readStoredQuickSettingsPanelState(), { pinned: true, tab: 'commands' });
+});
+
+test('a tab remembered before the scratch default is dropped once, keeping the pin', () => {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: true, tab: 'settings' }));
+
+  assert.deepEqual(readStoredQuickSettingsPanelState(), { pinned: true, tab: 'scratch' });
 });
 
 test('corrupt JSON falls back to the defaults', () => {
   localStorage.setItem(STORAGE_KEY, '{not json');
 
-  assert.deepEqual(readStoredQuickSettingsPanelState(), { pinned: false, tab: 'settings' });
+  assert.deepEqual(readStoredQuickSettingsPanelState(), { pinned: false, tab: 'scratch' });
 });
 
 test('a non-object entry falls back to the defaults', () => {
   localStorage.setItem(STORAGE_KEY, 'null');
 
-  assert.deepEqual(readStoredQuickSettingsPanelState(), { pinned: false, tab: 'settings' });
+  assert.deepEqual(readStoredQuickSettingsPanelState(), { pinned: false, tab: 'scratch' });
 });
 
 test('an unknown tab is ignored while a valid pin is kept', () => {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: true, tab: 'plugins' }));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: true, tab: 'plugins', tabVersion: 2 }));
 
-  assert.deepEqual(readStoredQuickSettingsPanelState(), { pinned: true, tab: 'settings' });
+  assert.deepEqual(readStoredQuickSettingsPanelState(), { pinned: true, tab: 'scratch' });
 });
 
 test('a non-boolean pin is treated as unpinned', () => {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: 'yes', tab: 'commands' }));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: 'yes', tab: 'commands', tabVersion: 2 }));
 
   assert.deepEqual(readStoredQuickSettingsPanelState(), { pinned: false, tab: 'commands' });
 });
@@ -118,7 +124,7 @@ test('leaving the desktop breakpoint collapses a docked panel but leaves an over
 });
 
 test('the hook starts a pinned panel open and docked on desktop', () => {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: true, tab: 'commands' }));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: true, tab: 'commands', tabVersion: 2 }));
 
   const { result } = renderHook(() => useQuickSettingsPanelState({ canPin: true }));
 
@@ -128,17 +134,17 @@ test('the hook starts a pinned panel open and docked on desktop', () => {
 });
 
 test('the hook starts a pinned panel closed and unpinned on mobile without erasing the pin', () => {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: true, tab: 'commands' }));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: true, tab: 'commands', tabVersion: 2 }));
 
   const { result } = renderHook(() => useQuickSettingsPanelState({ canPin: false }));
 
   assert.equal(result.current.isOpen, false);
   assert.equal(result.current.isPinned, false);
-  assert.deepEqual(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? ''), { pinned: true, tab: 'commands' });
+  assert.deepEqual(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? ''), { pinned: true, tab: 'commands', tabVersion: 2 });
 });
 
 test('the hook keeps a docked panel and its handle in step across a viewport change', () => {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: true, tab: 'settings' }));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: true, tab: 'settings', tabVersion: 2 }));
 
   const { result, rerender } = renderHook(
     ({ canPin }: { canPin: boolean }) => useQuickSettingsPanelState({ canPin }),
@@ -170,12 +176,12 @@ test('the hook persists pin and tab changes but not open/closed', () => {
   act(() => {
     result.current.toggle();
   });
-  assert.deepEqual(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? ''), { pinned: false, tab: 'settings' });
+  assert.deepEqual(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? ''), { pinned: false, tab: 'scratch', tabVersion: 2 });
 
   act(() => {
     result.current.selectTab('commands');
     result.current.togglePin();
   });
   assert.equal(result.current.isPinned, true);
-  assert.deepEqual(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? ''), { pinned: true, tab: 'commands' });
+  assert.deepEqual(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? ''), { pinned: true, tab: 'commands', tabVersion: 2 });
 });

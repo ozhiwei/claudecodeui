@@ -155,7 +155,7 @@ export default function QuickSettingsScratchTab({
                     onClick={() => void handleDelete(item.id)}
                     aria-label={t('quickSettings.scratch.delete')}
                     title={t('quickSettings.scratch.delete')}
-                    className="rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 focus:opacity-100"
+                    className="rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive focus:opacity-100 group-hover:opacity-100"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>

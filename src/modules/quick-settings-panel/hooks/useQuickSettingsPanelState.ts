@@ -4,7 +4,11 @@ import type { QuickSettingsTab } from '@/shared/types';
 
 const PANEL_STATE_STORAGE_KEY = 'quickSettingsPanel';
 
-const QUICK_SETTINGS_TABS: QuickSettingsTab[] = ['settings', 'commands', 'scratch'];
+const QUICK_SETTINGS_TABS: QuickSettingsTab[] = ['scratch', 'settings', 'commands'];
+
+// Bumped when the default tab changes, so a tab remembered under the old
+// default is dropped once (the pin is kept) and the new default shows.
+const TAB_STORAGE_VERSION = 2;
 
 /** The part of the panel state that survives a reload. */
 type StoredQuickSettingsPanelState = {
@@ -31,7 +35,7 @@ type QuickSettingsPanelAction =
 
 const DEFAULT_STORED_STATE: StoredQuickSettingsPanelState = {
   pinned: false,
-  tab: 'settings',
+  tab: 'scratch',
 };
 
 const isQuickSettingsTab = (value: unknown): value is QuickSettingsTab => (
@@ -67,13 +71,14 @@ export function readStoredQuickSettingsPanelState(): StoredQuickSettingsPanelSta
   }
 
   try {
-    const parsed = JSON.parse(raw) as { pinned?: unknown; tab?: unknown } | null;
+    const parsed = JSON.parse(raw) as { pinned?: unknown; tab?: unknown; tabVersion?: unknown } | null;
     if (!parsed || typeof parsed !== 'object') {
       return DEFAULT_STORED_STATE;
     }
+    const tabIsCurrent = parsed.tabVersion === TAB_STORAGE_VERSION && isQuickSettingsTab(parsed.tab);
     return {
       pinned: parsed.pinned === true,
-      tab: isQuickSettingsTab(parsed.tab) ? parsed.tab : DEFAULT_STORED_STATE.tab,
+      tab: tabIsCurrent ? parsed.tab as QuickSettingsTab : DEFAULT_STORED_STATE.tab,
     };
   } catch {
     return DEFAULT_STORED_STATE;
@@ -82,7 +87,10 @@ export function readStoredQuickSettingsPanelState(): StoredQuickSettingsPanelSta
 
 const writeStoredQuickSettingsPanelState = (state: StoredQuickSettingsPanelState) => {
   try {
-    window.localStorage.setItem(PANEL_STATE_STORAGE_KEY, JSON.stringify(state));
+    window.localStorage.setItem(
+      PANEL_STATE_STORAGE_KEY,
+      JSON.stringify({ ...state, tabVersion: TAB_STORAGE_VERSION }),
+    );
   } catch {
     // Storage may be full or disabled; the panel still works for this session.
   }
