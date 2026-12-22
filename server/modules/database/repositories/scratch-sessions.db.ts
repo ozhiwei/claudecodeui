@@ -1,4 +1,5 @@
 import { getConnection } from '@/modules/database/connection.js';
+import { deriveScratchTitle } from '@/shared/utils.js';
 import type {
   LLMProvider,
   ScratchSession,
@@ -76,15 +77,6 @@ function toScratchSession(row: ScratchSessionRow, messages: ScratchSessionMessag
     updatedAt: row.updated_at,
     messages,
   };
-}
-
-/** Builds a concise list title from the opening question. */
-function deriveScratchTitle(question: string): string {
-  const singleLine = question.replace(/\s+/g, ' ').trim();
-  if (singleLine.length <= 80) {
-    return singleLine || 'Scratch session';
-  }
-  return `${singleLine.slice(0, 77)}...`;
 }
 
 /**
@@ -198,6 +190,12 @@ export const scratchSessionsDb = {
       .all(sessionId) as ScratchSessionSummaryRow[];
 
     return rows.map(toSummary);
+  },
+
+  /** Renames a scratch session; does not count as activity, so `updated_at` stays. */
+  setTitle(id: string, title: string): void {
+    const db = getConnection();
+    db.prepare('UPDATE scratch_sessions SET title = ? WHERE id = ?').run(title, id);
   },
 
   /** Stores the question-scoped context brief generated for a scratch session. */

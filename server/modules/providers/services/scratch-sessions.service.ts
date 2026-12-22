@@ -1,5 +1,6 @@
 import { scratchSessionsDb } from '@/modules/database/index.js';
 import { broadcastToConnectedClients } from '@/modules/websocket/index.js';
+import { normalizeScratchTitle } from '@/shared/utils.js';
 import type {
   LLMProvider,
   ScratchSession,
@@ -32,6 +33,7 @@ type ScratchSessionsStore = Pick<
   | 'create'
   | 'getById'
   | 'listForSession'
+  | 'setTitle'
   | 'setContextBrief'
   | 'appendMessageContent'
   | 'appendFollowUp'
@@ -191,6 +193,21 @@ export function createScratchSessionsService(deps: ScratchSessionsServiceDepende
                 signal: controller.signal,
               },
               {
+                title: (rawTitle: string) => {
+                  const title = normalizeScratchTitle(rawTitle);
+                  if (!title || !store.getById(scratchSession.id)) return;
+                  store.setTitle(scratchSession.id, title);
+                  const renamed = store.getById(scratchSession.id);
+                  if (!renamed) return;
+                  notify({
+                    kind: 'scratch_session',
+                    sessionId: input.sessionId,
+                    scratchSessionId: scratchSession.id,
+                    phase: 'title',
+                    scratchSession: renamed,
+                    timestamp: new Date().toISOString(),
+                  });
+                },
                 brief: (contextBrief: string) => {
                   if (!store.getById(scratchSession.id)) return;
                   store.setContextBrief(scratchSession.id, contextBrief);

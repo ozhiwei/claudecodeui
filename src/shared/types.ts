@@ -620,7 +620,7 @@ export type ScratchSessionEvent = {
   kind: 'scratch_session';
   sessionId: string;
   scratchSessionId: string;
-  phase: 'started' | 'brief' | 'delta' | 'done' | 'error' | 'deleted';
+  phase: 'started' | 'title' | 'brief' | 'delta' | 'done' | 'error' | 'deleted';
   messageId?: number;
   text?: string;
   contextBrief?: string;

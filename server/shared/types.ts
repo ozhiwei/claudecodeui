@@ -542,7 +542,7 @@ export type ScratchSessionEvent = {
   kind: 'scratch_session';
   sessionId: string;
   scratchSessionId: string;
-  phase: 'started' | 'brief' | 'delta' | 'done' | 'error' | 'deleted';
+  phase: 'started' | 'title' | 'brief' | 'delta' | 'done' | 'error' | 'deleted';
   messageId?: number;
   text?: string;
   contextBrief?: string;
@@ -577,6 +577,8 @@ export type ScratchSessionFollowUpRequest = {
  * question-scoped context brief and the answer text separately.
  */
 export type ScratchSessionInitialSink = {
+  /** The short name the model gave the question; may never come. */
+  title?(text: string): void;
   brief(text: string): void;
   delta(text: string): void;
 };

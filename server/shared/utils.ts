@@ -1740,15 +1740,49 @@ export const formatBedrockGeography = (profileId: string, vendor: string): strin
 
 // ---------------------------
 //----------------- SCRATCH SESSION PROMPTS & PARSER ------------
+const TITLE_OPEN = '<title>';
+const TITLE_CLOSE = '</title>';
 const BRIEF_OPEN = '<context_brief>';
 const BRIEF_CLOSE = '</context_brief>';
 const ANSWER_OPEN = '<answer>';
 const ANSWER_CLOSE = '</answer>';
 
+const MAX_SCRATCH_TITLE_LENGTH = 40;
+
+function clampTitle(text: string): string {
+  const singleLine = text.replace(/\s+/g, ' ').trim();
+  return singleLine.length <= MAX_SCRATCH_TITLE_LENGTH
+    ? singleLine
+    : `${singleLine.slice(0, MAX_SCRATCH_TITLE_LENGTH - 1)}…`;
+}
+
+/**
+ * The list title a scratch session has until the model names it: the asker's
+ * own words, without the `> ` lines they quoted, which would otherwise fill
+ * the whole title. A question that is nothing but a quote falls back to it.
+ */
+export function deriveScratchTitle(question: string): string {
+  const lines = question.split(/\r?\n/);
+  const own = lines.filter((line) => !/^\s*>/.test(line)).join(' ');
+  const quoted = lines.map((line) => line.replace(/^\s*>\s?/, '')).join(' ');
+  return clampTitle(own) || clampTitle(quoted) || 'Scratch session';
+}
+
+/** Tidies the name a model gave a question: one line, no wrapping quotes or trailing period. */
+export function normalizeScratchTitle(title: string): string {
+  return clampTitle(
+    title
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^["'“”‘’「」『』《》]+|["'“”‘’「」『』《》。.！!？?，,；;：:]+$/g, ''),
+  );
+}
+
 /**
  * Builds the prompt for the opening turn of a scratch session on a read-only
- * fork of the formal session. Instructs the model to extract only the context
- * relevant to this question into `<context_brief>`, then answer in `<answer>`.
+ * fork of the formal session. Instructs the model to name the question in
+ * `<title>`, extract only the context relevant to it into `<context_brief>`,
+ * then answer in `<answer>`.
  *
  * Used by both the Claude and agy scratch-session providers.
  */
@@ -1756,8 +1790,11 @@ export function buildScratchInitialPrompt(question: string): string {
   return [
     'This is the opening question of a read-only scratch session branched from the main conversation.',
     'Do not modify any files or run mutating commands.',
-    'Respond in the same language as the question, using EXACTLY these two XML tags in order:',
+    'Respond in the same language as the question, using EXACTLY these three XML tags in order:',
     '',
+    '<title>',
+    'A short name for this question that says what it asks (at most 20 Chinese characters or 8 English words), in the language of the question. Name the question itself, not any text it quotes. No quotes, no trailing punctuation.',
+    '</title>',
     '<context_brief>',
     'Write a concise, self-contained summary of ONLY the facts, code, decisions, or context from the main conversation that are directly relevant to answering this question and likely follow-ups. Omit everything unrelated to this question.',
     '</context_brief>',
@@ -1824,13 +1861,15 @@ function partialTagSuffixLength(text: string, tag: string): number {
  * Used by both the Claude and agy scratch-session providers.
  */
 export function createScratchInitialParser(sink: {
+  title?(text: string): void;
   brief(text: string): void;
   delta(text: string): void;
 }) {
-  type State = 'before_brief' | 'in_brief' | 'before_answer' | 'in_answer' | 'done';
+  type State = 'before_brief' | 'in_title' | 'in_brief' | 'before_answer' | 'in_answer' | 'done';
   let state: State = 'before_brief';
   let buffer = '';
   let raw = '';
+  let title = '';
   let contextBrief = '';
   let answer = '';
   let briefEmitted = false;
@@ -1845,8 +1884,18 @@ export function createScratchInitialParser(sink: {
     // Loop until the remaining buffer needs more input.
     while (buffer.length > 0 && state !== 'done') {
       if (state === 'before_brief') {
+        const titleIdx = buffer.indexOf(TITLE_OPEN);
         const briefIdx = buffer.indexOf(BRIEF_OPEN);
         const answerIdx = buffer.indexOf(ANSWER_OPEN);
+        if (
+          titleIdx !== -1
+          && (briefIdx === -1 || titleIdx < briefIdx)
+          && (answerIdx === -1 || titleIdx < answerIdx)
+        ) {
+          buffer = buffer.slice(titleIdx + TITLE_OPEN.length);
+          state = 'in_title';
+          continue;
+        }
         if (briefIdx !== -1 && (answerIdx === -1 || briefIdx < answerIdx)) {
           buffer = buffer.slice(briefIdx + BRIEF_OPEN.length);
           state = 'in_brief';
@@ -1857,12 +1906,26 @@ export function createScratchInitialParser(sink: {
           state = 'in_answer';
           continue;
         }
-        // Keep only a possible partial prefix of `<context_brief>` or `<answer>`.
+        // Keep only a possible partial prefix of `<title>`, `<context_brief>` or `<answer>`.
         const keep = Math.max(
+          partialTagSuffixLength(buffer, TITLE_OPEN),
           partialTagSuffixLength(buffer, BRIEF_OPEN),
           partialTagSuffixLength(buffer, ANSWER_OPEN),
         );
         buffer = keep > 0 ? buffer.slice(buffer.length - keep) : '';
+        return;
+      }
+
+      if (state === 'in_title') {
+        const closeIdx = buffer.indexOf(TITLE_CLOSE);
+        if (closeIdx !== -1) {
+          title = buffer.slice(0, closeIdx).trim();
+          buffer = buffer.slice(closeIdx + TITLE_CLOSE.length);
+          if (title) sink.title?.(title);
+          state = 'before_brief';
+          continue;
+        }
+        // A title is short: wait for its closing tag rather than streaming it.
         return;
       }
 
@@ -1946,6 +2009,7 @@ export function createScratchInitialParser(sink: {
       // Fallback: model omitted `<answer>` tags entirely.
       if (!answer.trim()) {
         const fallback = raw
+          .replace(/<title>[\s\S]*?<\/title>/g, '')
           .replace(/<context_brief>[\s\S]*?<\/context_brief>/g, '')
           .replace(/<\/?answer>/g, '')
           .trim();

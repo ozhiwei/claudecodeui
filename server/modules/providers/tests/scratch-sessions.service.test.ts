@@ -18,6 +18,8 @@ import type { ScratchSessionEvent, ScratchSessionRuntime, SideQuestionEvent } fr
 import {
   buildScratchFollowUpPrompt,
   createScratchInitialParser,
+  deriveScratchTitle,
+  normalizeScratchTitle,
 } from '@/shared/utils.js';
 
 test('scratch sessions capability is enabled only for claude and agy', () => {
@@ -54,6 +56,33 @@ test('createScratchInitialParser splits <context_brief> and <answer> across arbi
   assert.equal(deltas.join(''), 'Hello world!');
   assert.equal(result.contextBrief, 'Only relevant facts.');
   assert.equal(result.answer, 'Hello world!');
+});
+
+test('createScratchInitialParser reads a leading <title> split across chunks, and keeps it out of the answer', () => {
+  const titles: string[] = [];
+  const deltas: string[] = [];
+  const parser = createScratchInitialParser({
+    title: (text) => titles.push(text),
+    brief: () => {},
+    delta: (text) => deltas.push(text),
+  });
+
+  for (const chunk of ['<ti', 'tle>状态栏为何', '只在终端显示</ti', 'tle>\n<context_brief>B</context_brief>\n<answer>A</answer>']) {
+    parser.push(chunk);
+  }
+  const result = parser.finish();
+
+  assert.deepEqual(titles, ['状态栏为何只在终端显示']);
+  assert.equal(result.answer, 'A');
+  assert.equal(deltas.join(''), 'A');
+});
+
+test('the fallback title drops quoted lines; a model title is tidied', () => {
+  assert.equal(deriveScratchTitle('> 3. 状态栏一直显示\n> 状态栏是自带功能\n他们是不支持临时会话，还是不支持侧问'), '他们是不支持临时会话，还是不支持侧问');
+  assert.equal(deriveScratchTitle('> only a quote'), 'only a quote');
+  assert.equal(deriveScratchTitle('x'.repeat(60)).length, 40);
+  assert.equal(normalizeScratchTitle('「状态栏为何只在终端显示」。'), '状态栏为何只在终端显示');
+  assert.equal(normalizeScratchTitle('  "Why the\nstatus line?" '), 'Why the status line');
 });
 
 test('createScratchInitialParser falls back to raw output when model omits tags', () => {
@@ -105,6 +134,7 @@ test('scratchSessionsService persists initial turn, follow-up, restart recovery,
 
     const runtime: ScratchSessionRuntime = {
       async askScratchInitial(_provider, _request, sink) {
+        sink.title?.('「Topic A」');
         sink.brief('Focused brief about topic A.');
         sink.delta('Initial ');
         sink.delta('answer.');
@@ -146,9 +176,14 @@ test('scratchSessionsService persists initial turn, follow-up, restart recovery,
     assert.equal(sqDone.sideQuestion?.scratchSessionId, 'sq-1');
     assert.equal(sqDone.sideQuestion?.answer, 'Initial answer.');
 
+    // The model's name replaces the fallback title, and the list hears it.
+    const titled = events.find((e) => e.kind === 'scratch_session' && e.phase === 'title') as ScratchSessionEvent | undefined;
+    assert.equal(titled?.scratchSession?.title, 'Topic A');
+
     // Verify persistence in SQLite.
     const persisted = service.getById('sq-1');
     assert.ok(persisted);
+    assert.equal(persisted.title, 'Topic A');
     assert.equal(persisted.contextBrief, 'Focused brief about topic A.');
     assert.equal(persisted.messages.length, 2);
     assert.equal(persisted.messages[1].content, 'Initial answer.');
