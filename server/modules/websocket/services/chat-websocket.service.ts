@@ -551,7 +551,6 @@ function handleChatSideQuestion(
           projectPath: session.project_path,
           question,
           model: model ?? session.model ?? null,
-          emitSideQuestionEvents: true,
         },
         dependencies.runtime as ScratchSessionRuntime,
       );

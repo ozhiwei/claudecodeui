@@ -6,6 +6,7 @@ import type {
   ScratchSessionMessageRole,
   ScratchSessionStatus,
   ScratchSessionSummary,
+  SideQuestion,
 } from '@/shared/types.js';
 
 type ScratchSessionRow = {
@@ -23,6 +24,18 @@ type ScratchSessionRow = {
 
 type ScratchSessionSummaryRow = ScratchSessionRow & {
   message_count: number;
+};
+
+type SideQuestionCardRow = {
+  id: string;
+  session_id: string;
+  model: string | null;
+  created_at: string;
+  updated_at: string;
+  question: string | null;
+  answer: string | null;
+  answer_status: string | null;
+  answer_error: string | null;
 };
 
 type ScratchSessionMessageRow = {
@@ -198,6 +211,63 @@ export const scratchSessionsDb = {
       .all(sessionId) as ScratchSessionSummaryRow[];
 
     return rows.map(toSummary);
+  },
+
+  /**
+   * The side-question cards a formal session's transcript shows: one per
+   * scratch session not hidden there, built from its opening question and
+   * answer, oldest first.
+   */
+  listSideQuestionCards(sessionId: string): SideQuestion[] {
+    const db = getConnection();
+    const rows = db
+      .prepare(
+        `SELECT
+           s.id, s.session_id, s.model, s.created_at, s.updated_at,
+           (SELECT content FROM scratch_session_messages m
+              WHERE m.scratch_session_id = s.id AND m.role = 'user' ORDER BY m.id ASC LIMIT 1) AS question,
+           a.content AS answer, a.status AS answer_status, a.error AS answer_error
+         FROM scratch_sessions s
+         LEFT JOIN scratch_session_messages a ON a.id = (
+           SELECT id FROM scratch_session_messages m
+             WHERE m.scratch_session_id = s.id AND m.role = 'assistant' ORDER BY m.id ASC LIMIT 1)
+         WHERE s.session_id = ? AND s.hidden_in_transcript = 0
+         ORDER BY s.created_at ASC`,
+      )
+      .all(sessionId) as SideQuestionCardRow[];
+
+    return rows.map((row) => {
+      const status = (row.answer_status ?? 'error') as ScratchSessionStatus;
+      return {
+        id: row.id,
+        sessionId: row.session_id,
+        question: row.question ?? '',
+        answer: row.answer ?? '',
+        status,
+        error: row.answer_error,
+        model: row.model,
+        createdAt: row.created_at,
+        finishedAt: status === 'running' ? null : row.updated_at,
+        scratchSessionId: row.id,
+      };
+    });
+  },
+
+  /** Hides a scratch session's card from its formal session's transcript; the scratch session itself stays. */
+  hideInTranscript(sessionId: string, id: string): boolean {
+    const db = getConnection();
+    return db
+      .prepare('UPDATE scratch_sessions SET hidden_in_transcript = 1 WHERE id = ? AND session_id = ?')
+      .run(id, sessionId).changes > 0;
+  },
+
+  /** Whether a scratch session's card is hidden from its formal session's transcript. */
+  isHiddenInTranscript(id: string): boolean {
+    const db = getConnection();
+    const row = db
+      .prepare('SELECT hidden_in_transcript FROM scratch_sessions WHERE id = ?')
+      .get(id) as { hidden_in_transcript: number } | undefined;
+    return row?.hidden_in_transcript === 1;
   },
 
   /** Stores the question-scoped context brief generated for a scratch session. */

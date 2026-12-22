@@ -303,6 +303,11 @@ export function useChatRealtimeHandlers({
           return;
         }
 
+        // Owned by the scratch-sessions hooks. Its rows carry no id, and a
+        // row without one breaks every later merge of the transcript.
+        case 'scratch_session':
+          return;
+
         // Sidebar/global events — owned by useProjectsState.
         case 'session_upserted':
         case 'loading_progress':

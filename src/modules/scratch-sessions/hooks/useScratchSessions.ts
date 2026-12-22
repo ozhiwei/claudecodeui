@@ -104,34 +104,6 @@ export function useScratchSessionList(sessionId: string | null, enabled: boolean
     });
   }, [enabled, sessionId, subscribe]);
 
-  const createScratchSession = useCallback(
-    async (question: string, model?: string | null): Promise<ScratchSession | null> => {
-      const trimmed = question.trim();
-      if (!sessionId || !trimmed) {
-        return null;
-      }
-      const response = await api.providers.createScratchSession(sessionId, {
-        question: trimmed,
-        model: model ?? null,
-      });
-      const body = (await response.json()) as {
-        success?: boolean;
-        data?: { scratchSession?: ScratchSession };
-      };
-      if (!response.ok || !body.success || !body.data?.scratchSession) {
-        return null;
-      }
-      const created = body.data.scratchSession;
-      setItems((prev) => {
-        const exists = prev.some((item) => item.id === created.id);
-        const summary = toSummary(created);
-        return sortByUpdatedDesc(exists ? prev.map((item) => (item.id === summary.id ? summary : item)) : [summary, ...prev]);
-      });
-      return created;
-    },
-    [sessionId],
-  );
-
   const deleteScratchSession = useCallback(
     async (scratchSessionId: string): Promise<boolean> => {
       if (!sessionId) {
@@ -152,7 +124,6 @@ export function useScratchSessionList(sessionId: string | null, enabled: boolean
     isLoading,
     error,
     reload,
-    createScratchSession,
     deleteScratchSession,
   };
 }

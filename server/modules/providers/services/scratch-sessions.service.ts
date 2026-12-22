@@ -18,8 +18,6 @@ type ScratchSessionStartInput = {
   projectPath: string | null;
   question: string;
   model: string | null;
-  /** When true, also mirrors started/delta/done/error as `side_question` events for the inline card. */
-  emitSideQuestionEvents?: boolean;
 };
 
 type ScratchSessionFollowUpInput = {
@@ -39,6 +37,9 @@ type ScratchSessionsStore = Pick<
   | 'appendFollowUp'
   | 'finishTurn'
   | 'delete'
+  | 'listSideQuestionCards'
+  | 'hideInTranscript'
+  | 'isHiddenInTranscript'
 >;
 
 type ScratchSessionsServiceDependencies = {
@@ -82,6 +83,33 @@ export function createScratchSessionsService(deps: ScratchSessionsServiceDepende
     return store.getById(id);
   }
 
+  /** The side-question cards the formal session's transcript shows (hidden ones left out). */
+  function listSideQuestionCards(sessionId: string): SideQuestion[] {
+    return store.listSideQuestionCards(sessionId);
+  }
+
+  /**
+   * Hides a scratch session's card from the formal session's transcript and
+   * tells every tab to drop it; the scratch session itself is kept.
+   */
+  function hideInTranscript(
+    sessionId: string,
+    id: string,
+    notify: (event: ScratchSessionEvent | SideQuestionEvent) => void = broadcastEvent,
+  ): boolean {
+    if (!store.hideInTranscript(sessionId, id)) {
+      return false;
+    }
+    notify({
+      kind: 'side_question',
+      sessionId,
+      sideQuestionId: id,
+      phase: 'dismissed',
+      timestamp: new Date().toISOString(),
+    });
+    return true;
+  }
+
   function remove(
     sessionId: string,
     id: string,
@@ -109,9 +137,10 @@ export function createScratchSessionsService(deps: ScratchSessionsServiceDepende
   }
 
   /**
-   * Starts a new scratch session from a side question or panel "New" action.
-   * Synchronously creates the SQLite row and returns it, then streams the
-   * context brief and opening answer in the background.
+   * Starts a new scratch session from a side question. Synchronously creates
+   * the SQLite row and returns it, then streams the context brief and opening
+   * answer in the background, mirrored as `side_question` events for the
+   * inline card in the formal session's transcript.
    */
   function start(
     input: ScratchSessionStartInput,
@@ -137,31 +166,27 @@ export function createScratchSessionsService(deps: ScratchSessionsServiceDepende
       timestamp: now,
     });
 
-    const sideQuestionMirror: SideQuestion | null = input.emitSideQuestionEvents
-      ? {
-          id: scratchSession.id,
-          sessionId: input.sessionId,
-          question: input.question,
-          answer: '',
-          status: 'running',
-          error: null,
-          model: input.model,
-          createdAt: scratchSession.createdAt,
-          finishedAt: null,
-          scratchSessionId: scratchSession.id,
-        }
-      : null;
+    const sideQuestionMirror: SideQuestion = {
+      id: scratchSession.id,
+      sessionId: input.sessionId,
+      question: input.question,
+      answer: '',
+      status: 'running',
+      error: null,
+      model: input.model,
+      createdAt: scratchSession.createdAt,
+      finishedAt: null,
+      scratchSessionId: scratchSession.id,
+    };
 
-    if (sideQuestionMirror) {
-      notify({
-        kind: 'side_question',
-        sessionId: input.sessionId,
-        sideQuestionId: scratchSession.id,
-        phase: 'started',
-        sideQuestion: sideQuestionMirror,
-        timestamp: now,
-      });
-    }
+    notify({
+      kind: 'side_question',
+      sessionId: input.sessionId,
+      sideQuestionId: scratchSession.id,
+      phase: 'started',
+      sideQuestion: sideQuestionMirror,
+      timestamp: now,
+    });
 
     const controller = new AbortController();
     controllers.set(scratchSession.id, { sessionId: input.sessionId, controller });
@@ -221,17 +246,15 @@ export function createScratchSessionsService(deps: ScratchSessionsServiceDepende
                     text,
                     timestamp: ts,
                   });
-                  if (sideQuestionMirror) {
-                    sideQuestionMirror.answer += text;
-                    notify({
-                      kind: 'side_question',
-                      sessionId: input.sessionId,
-                      sideQuestionId: scratchSession.id,
-                      phase: 'delta',
-                      text,
-                      timestamp: ts,
-                    });
-                  }
+                  sideQuestionMirror.answer += text;
+                  notify({
+                    kind: 'side_question',
+                    sessionId: input.sessionId,
+                    sideQuestionId: scratchSession.id,
+                    phase: 'delta',
+                    text,
+                    timestamp: ts,
+                  });
                 },
               },
             )
@@ -262,7 +285,9 @@ export function createScratchSessionsService(deps: ScratchSessionsServiceDepende
           timestamp: ts,
         });
 
-        if (sideQuestionMirror) {
+        // A card hidden while it was answering stays hidden: a `done` would
+        // put it back into every tab's transcript.
+        if (!store.isHiddenInTranscript(scratchSession.id)) {
           sideQuestionMirror.status = outcome.status;
           sideQuestionMirror.answer = outcome.answer;
           sideQuestionMirror.error = outcome.status === 'error' ? outcome.error : null;
@@ -406,6 +431,8 @@ export function createScratchSessionsService(deps: ScratchSessionsServiceDepende
     start,
     followUp,
     listForSession,
+    listSideQuestionCards,
+    hideInTranscript,
     getById,
     delete: remove,
     countRunning,

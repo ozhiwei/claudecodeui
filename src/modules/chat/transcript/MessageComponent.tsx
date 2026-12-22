@@ -178,7 +178,10 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
               <Bot className="h-3.5 w-3.5 flex-shrink-0 text-purple-500 dark:text-purple-400" />
               <span className="min-w-0 flex-1 truncate">{t('sideQuestion.label')}</span>
               {!isExporting && (
-                <SideQuestionDismissButton label={t('sideQuestion.dismiss')} onDismiss={handleDismissSideQuestion} />
+                <SideQuestionDismissButton
+                  label={t(message.sideQuestion?.scratchSessionId ? 'sideQuestion.hideScratch' : 'sideQuestion.dismiss')}
+                  onDismiss={handleDismissSideQuestion}
+                />
               )}
             </div>
             <div className="mt-1.5 flex justify-end">

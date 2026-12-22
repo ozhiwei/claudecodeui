@@ -142,6 +142,25 @@ describe('side_question events', () => {
   });
 });
 
+describe('scratch_session events', () => {
+  it('never reach the transcript store, which cannot merge their id-less rows', () => {
+    const { dispatch, appended } = renderHandlers();
+
+    for (const phase of ['started', 'brief', 'delta', 'done']) {
+      dispatch({
+        kind: 'scratch_session',
+        sessionId: 'viewed-session',
+        scratchSessionId: 's1',
+        phase,
+        text: 'x',
+        timestamp: '2026-10-26T10:00:05.000Z',
+      } as ServerEvent);
+    }
+
+    assert.deepEqual(appended, []);
+  });
+});
+
 describe('history pages', () => {
   it('put the page\'s sideQuestions into the side-question store', async () => {
     const stored = row({ id: 'h1', sessionId: 'session-1', answer: 'Stored answer', status: 'done', finishedAt: '2026-10-26T10:00:09.000Z' });

@@ -1,6 +1,5 @@
-import { useCallback, useState } from 'react';
-import type { FormEvent } from 'react';
-import { AlertCircle, Loader2, MessageSquareDashed, Send, Trash2 } from 'lucide-react';
+import { useCallback } from 'react';
+import { AlertCircle, Loader2, MessageSquareDashed, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { useScratchSessionList } from '@/modules/scratch-sessions';
@@ -14,8 +13,8 @@ type QuickSettingsScratchTabProps = {
 };
 
 /**
- * Rendered inside QuickSettingsPanelView's Scratch tab to list, start, open,
- * and delete persisted scratch sessions for the active formal session.
+ * Rendered inside QuickSettingsPanelView's Scratch tab to list, open, and
+ * delete persisted scratch sessions for the active formal session.
  */
 export default function QuickSettingsScratchTab({
   sessionId,
@@ -29,35 +28,8 @@ export default function QuickSettingsScratchTab({
     items,
     isLoading,
     error,
-    createScratchSession,
     deleteScratchSession,
   } = useScratchSessionList(sessionId, enabled);
-
-  // Holds the new scratch question being typed in the quick-panel input.
-  const [question, setQuestion] = useState('');
-  // Prevents duplicate POST requests while creating a new scratch session.
-  const [isCreating, setIsCreating] = useState(false);
-
-  const handleCreate = useCallback(
-    async (event: FormEvent) => {
-      event.preventDefault();
-      const trimmed = question.trim();
-      if (!trimmed || isCreating || !sessionId) return;
-      setIsCreating(true);
-      setQuestion('');
-      try {
-        const created = await createScratchSession(trimmed);
-        if (created) {
-          onOpenScratchSession(created.id);
-        } else {
-          setQuestion(trimmed);
-        }
-      } finally {
-        setIsCreating(false);
-      }
-    },
-    [createScratchSession, isCreating, onOpenScratchSession, question, sessionId],
-  );
 
   const handleDelete = useCallback(
     async (scratchSessionId: string) => {
@@ -71,32 +43,6 @@ export default function QuickSettingsScratchTab({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
-      {/* Quick create form */}
-      <form onSubmit={(event) => void handleCreate(event)} className="border-b border-border p-3">
-        <div className="flex items-center gap-1.5 rounded-md border border-border bg-card px-2 py-1.5">
-          <input
-            type="text"
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
-            disabled={isCreating || !sessionId}
-            placeholder={t('quickSettings.scratch.newPlaceholder')}
-            className="min-w-0 flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-50"
-          />
-          <button
-            type="submit"
-            disabled={!question.trim() || isCreating || !sessionId}
-            aria-label={t('quickSettings.scratch.start')}
-            className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-          >
-            {isCreating ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Send className="h-3.5 w-3.5" />
-            )}
-          </button>
-        </div>
-      </form>
-
       {/* List */}
       <div className="flex-1 overflow-y-auto p-2">
         {isLoading && items.length === 0 ? (

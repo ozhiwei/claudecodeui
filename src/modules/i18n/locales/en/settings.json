@@ -91,9 +91,7 @@
       "scratch": "Scratch"
     },
     "scratch": {
-      "newPlaceholder": "Ask a scratch question about this session…",
-      "start": "Ask",
-      "empty": "No scratch sessions for this conversation yet.",
+      "empty": "No scratch sessions yet. Each side question asked in this conversation opens one here.",
       "loading": "Loading scratch sessions…",
       "loadError": "Could not load scratch sessions.",
       "delete": "Delete scratch session",

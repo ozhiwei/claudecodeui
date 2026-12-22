@@ -579,6 +579,13 @@ export const runMigrations = (db: Database) => {
     // Create after legacy session-table repairs so the foreign key names the canonical app id.
     db.exec(SESSION_PINS_TABLE_SCHEMA_SQL);
     db.exec(SCRATCH_SESSIONS_TABLE_SCHEMA_SQL);
+    addColumnToTableIfNotExists(
+      db,
+      'scratch_sessions',
+      getTableInfo(db, 'scratch_sessions').map((column) => column.name),
+      'hidden_in_transcript',
+      'INTEGER NOT NULL DEFAULT 0'
+    );
     ensureProjectsForSessionPaths(db);
     db.exec(SCHEDULED_MESSAGES_TABLE_SCHEMA_SQL);
 

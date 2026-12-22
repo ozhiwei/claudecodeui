@@ -132,7 +132,6 @@ test('scratchSessionsService persists initial turn, follow-up, restart recovery,
         projectPath: '/tmp/proj',
         question: 'What is topic A?',
         model: 'claude-sonnet-4-5',
-        emitSideQuestionEvents: true,
       },
       runtime,
       (ev) => events.push(ev),
@@ -201,6 +200,68 @@ test('scratchSessionsService persists initial turn, follow-up, restart recovery,
     const afterRecover = scratchSessionsDb.getById('sq-interrupted');
     assert.equal(afterRecover?.status, 'error');
     assert.equal(afterRecover?.messages[1].status, 'error');
+  } finally {
+    closeConnection();
+    if (prevDbPath === undefined) {
+      delete process.env.DATABASE_PATH;
+    } else {
+      process.env.DATABASE_PATH = prevDbPath;
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('scratchSessionsService lists side-question cards and hides one without deleting it', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccui-scratch-test-'));
+  const prevDbPath = process.env.DATABASE_PATH;
+  process.env.DATABASE_PATH = path.join(tmpDir, 'test.db');
+  closeConnection();
+
+  try {
+    await initializeDatabase();
+    const formalSessionId = sessionsDb.createSession('prov-h', 'claude', '/tmp/proj');
+    const events: Array<ScratchSessionEvent | SideQuestionEvent> = [];
+    const notify = (ev: ScratchSessionEvent | SideQuestionEvent) => events.push(ev);
+
+    let releaseSecond: () => void = () => {};
+    const secondGate = new Promise<void>((resolve) => { releaseSecond = resolve; });
+    const runtime: ScratchSessionRuntime = {
+      async askScratchInitial(_provider, request, sink) {
+        if (request.question === 'Second?') await secondGate;
+        sink.delta(`Answer to ${request.question}`);
+        return { status: 'done', contextBrief: '', answer: `Answer to ${request.question}` };
+      },
+      async askScratchFollowUp() {
+        return { status: 'done', answer: '' };
+      },
+    };
+
+    const service = createScratchSessionsService();
+    const base = { sessionId: formalSessionId, provider: 'claude' as const, providerSessionId: 'prov-h', projectPath: '/tmp/proj', model: null };
+    await service.start({ ...base, id: 'card-1', question: 'First?' }, runtime, notify).done;
+
+    const [card] = service.listSideQuestionCards(formalSessionId);
+    assert.equal(card?.id, 'card-1');
+    assert.equal(card?.question, 'First?');
+    assert.equal(card?.answer, 'Answer to First?');
+    assert.equal(card?.status, 'done');
+    assert.equal(card?.scratchSessionId, 'card-1');
+
+    // Hiding drops the card everywhere but keeps the scratch session.
+    assert.equal(service.hideInTranscript(formalSessionId, 'card-1', notify), true);
+    assert.ok(events.some((e) => e.kind === 'side_question' && e.phase === 'dismissed' && e.sideQuestionId === 'card-1'));
+    assert.deepEqual(service.listSideQuestionCards(formalSessionId), []);
+    assert.equal(service.listForSession(formalSessionId).length, 1);
+    assert.equal(service.hideInTranscript('another-session', 'card-1', notify), false);
+
+    // A card hidden while it is answering is not put back by its `done`.
+    const second = service.start({ ...base, id: 'card-2', question: 'Second?' }, runtime, notify);
+    service.hideInTranscript(formalSessionId, 'card-2', notify);
+    releaseSecond();
+    await second.done;
+    assert.ok(!events.some((e) => e.kind === 'side_question' && e.phase === 'done' && e.sideQuestionId === 'card-2'));
+    assert.deepEqual(service.listSideQuestionCards(formalSessionId), []);
+    assert.equal(service.getById('card-2')?.messages[1]?.content, 'Answer to Second?');
   } finally {
     closeConnection();
     if (prevDbPath === undefined) {

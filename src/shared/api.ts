@@ -454,10 +454,6 @@ export const api = {
       get(
         `/api/providers/sessions/${encodeURIComponent(sessionId)}/scratch-sessions/${encodeURIComponent(scratchSessionId)}`,
       ),
-    createScratchSession: (
-      sessionId: string,
-      payload: { question: string; model?: string | null; scratchSessionId?: string },
-    ) => post(`/api/providers/sessions/${encodeURIComponent(sessionId)}/scratch-sessions`, payload),
     sendScratchSessionMessage: (sessionId: string, scratchSessionId: string, question: string) =>
       post(
         `/api/providers/sessions/${encodeURIComponent(sessionId)}/scratch-sessions/${encodeURIComponent(scratchSessionId)}/messages`,

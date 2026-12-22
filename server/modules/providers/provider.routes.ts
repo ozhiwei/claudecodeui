@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import express, { type Request, type Response } from 'express';
 
 import { sessionsDb } from '@/modules/database/index.js';
@@ -13,10 +12,7 @@ import { providerTokenUsageService } from '@/modules/providers/services/provider
 import { scratchSessionsService } from '@/modules/providers/services/scratch-sessions.service.js';
 import { providerSkillsService } from '@/modules/providers/services/skills.service.js';
 import { sessionConversationsSearchService } from '@/modules/providers/services/session-conversations-search.service.js';
-import {
-  MAX_CONCURRENT_SIDE_QUESTIONS_PER_SESSION,
-  sideQuestionsService,
-} from '@/modules/providers/services/side-questions.service.js';
+import { sideQuestionsService } from '@/modules/providers/services/side-questions.service.js';
 import { sessionsService } from '@/modules/providers/services/sessions.service.js';
 import type {
   CustomProviderModelEffort,
@@ -1066,9 +1062,12 @@ router.delete(
   asyncHandler(async (req: Request, res: Response) => {
     const sessionId = parseSessionId(req.params.sessionId);
     const sideQuestionId = parseSideQuestionId(req.params.sideQuestionId);
-    // `dismiss` broadcasts the `dismissed` event itself, through the same
-    // connected-clients fan-out the `chat.side_question` handler uses.
-    const deleted = sideQuestionsService.dismiss(sessionId, sideQuestionId);
+    // Both broadcast the `dismissed` event themselves, through the same
+    // connected-clients fan-out the `chat.side_question` handler uses. A
+    // card backed by a scratch session is only hidden from the transcript:
+    // the scratch session stays, listed in the quick panel.
+    const deleted = scratchSessionsService.hideInTranscript(sessionId, sideQuestionId)
+      || sideQuestionsService.dismiss(sessionId, sideQuestionId);
     if (!deleted) {
       throw new AppError('Side question not found.', {
         code: 'SIDE_QUESTION_NOT_FOUND',
@@ -1101,85 +1100,6 @@ router.get(
       });
     }
     res.json(createApiSuccessResponse({ scratchSession }));
-  }),
-);
-
-router.post(
-  '/sessions/:sessionId/scratch-sessions',
-  asyncHandler(async (req: Request, res: Response) => {
-    const sessionId = parseSessionId(req.params.sessionId);
-    const session = sessionsDb.getSessionById(sessionId) ?? sessionsDb.getSessionByProviderSessionId(sessionId);
-    if (!session) {
-      throw new AppError(`Session "${sessionId}" was not found.`, {
-        code: 'SESSION_NOT_FOUND',
-        statusCode: 404,
-      });
-    }
-
-    const provider = session.provider as LLMProvider;
-    if (!providerCapabilitiesService.getProviderCapabilities(provider).supportsScratchSessions) {
-      throw new AppError(`Provider "${provider}" does not support scratch sessions.`, {
-        code: 'SCRATCH_SESSIONS_UNSUPPORTED',
-        statusCode: 400,
-      });
-    }
-
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const question = typeof body.question === 'string' ? body.question.trim() : '';
-    if (!question) {
-      throw new AppError('Question is required.', {
-        code: 'INVALID_QUESTION',
-        statusCode: 400,
-      });
-    }
-    if (question.length > 100_000) {
-      throw new AppError('Question must be at most 100000 characters.', {
-        code: 'INVALID_QUESTION',
-        statusCode: 400,
-      });
-    }
-
-    const rawId = typeof body.scratchSessionId === 'string' && body.scratchSessionId.trim()
-      ? body.scratchSessionId.trim()
-      : randomUUID();
-    if (!SIDE_QUESTION_ID_PATTERN.test(rawId)) {
-      throw new AppError('Invalid scratchSessionId.', {
-        code: 'INVALID_SCRATCH_SESSION_ID',
-        statusCode: 400,
-      });
-    }
-    if (scratchSessionsService.getById(rawId)) {
-      throw new AppError('A scratch session with that id already exists.', {
-        code: 'SCRATCH_SESSION_EXISTS',
-        statusCode: 409,
-      });
-    }
-    if (scratchSessionsService.countRunning(session.session_id) >= MAX_CONCURRENT_SIDE_QUESTIONS_PER_SESSION) {
-      throw new AppError(
-        `No more than ${MAX_CONCURRENT_SIDE_QUESTIONS_PER_SESSION} scratch sessions can run at once in a session.`,
-        { code: 'TOO_MANY_RUNNING_SCRATCH_SESSIONS', statusCode: 429 },
-      );
-    }
-
-    const requestedModel = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : null;
-    const { scratchSession, done } = scratchSessionsService.start(
-      {
-        id: rawId,
-        sessionId: session.session_id,
-        provider,
-        providerSessionId: session.provider_session_id,
-        projectPath: session.project_path,
-        question,
-        model: requestedModel ?? session.model ?? null,
-        emitSideQuestionEvents: false,
-      },
-      providerRuntimeService,
-    );
-    done.catch((error: unknown) => {
-      console.error('[Providers] scratch session start failed unexpectedly', { sessionId: session.session_id, id: rawId, error });
-    });
-
-    res.status(201).json(createApiSuccessResponse({ scratchSession }));
   }),
 );
 
@@ -1334,7 +1254,12 @@ router.get(
     // The session's whole side-question list, on every page: side questions
     // are not part of the paged transcript, and the client wants to draw
     // every one of them regardless of which page it is looking at.
-    const sideQuestions = sideQuestionsService.listForSession(sessionId);
+    // Cards backed by a scratch session live in the database, the rest only
+    // in memory; both are drawn the same way.
+    const sideQuestions = [
+      ...scratchSessionsService.listSideQuestionCards(sessionId),
+      ...sideQuestionsService.listForSession(sessionId),
+    ];
     res.json(createApiSuccessResponse({ ...result, sideQuestions }));
   }),
 );
