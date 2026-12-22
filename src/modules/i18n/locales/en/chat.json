@@ -442,6 +442,17 @@
     "dismiss": "Dismiss failure notice"
   },
   "misc": {
+    "planUsageTitle": "Claude plan usage, updated {{time}}",
+    "planUsageWindow": "{{window}}: {{percent}}% used, resets {{reset}}",
+    "planUsageRejected": "Plan limit reached",
+    "planUsageWindowNames": {
+      "five_hour": "5-hour window",
+      "seven_day": "7-day window",
+      "seven_day_opus": "7-day Opus",
+      "seven_day_sonnet": "7-day Sonnet",
+      "seven_day_overage_included": "7-day (with extra usage)",
+      "overage": "Extra usage"
+    },
     "copyToClipboard": "Copy to clipboard",
     "copyCommand": "Copy command",
     "runningTask": "Running task",

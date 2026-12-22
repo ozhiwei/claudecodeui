@@ -11,6 +11,7 @@ import { providerRuntimeService } from '@/modules/providers/services/provider-ru
 import { providerTokenUsageService } from '@/modules/providers/services/provider-token-usage.service.js';
 import { scratchSessionsService } from '@/modules/providers/services/scratch-sessions.service.js';
 import { providerSkillsService } from '@/modules/providers/services/skills.service.js';
+import { getClaudePlanUsage } from '@/modules/providers/list/claude/claude-plan-usage.js';
 import { sessionConversationsSearchService } from '@/modules/providers/services/session-conversations-search.service.js';
 import { sideQuestionsService } from '@/modules/providers/services/side-questions.service.js';
 import { sessionsService } from '@/modules/providers/services/sessions.service.js';
@@ -652,6 +653,14 @@ const parseCustomModelsOnlyPayload = (payload: unknown): boolean => {
 
   return enabled;
 };
+
+/** The claude.ai plan's usage windows as the latest Claude reply reported them; null until one has. */
+router.get(
+  '/claude/plan-usage',
+  (_req: Request, res: Response) => {
+    res.json(createApiSuccessResponse(getClaudePlanUsage()));
+  },
+);
 
 router.get(
   '/:provider/auth/status',

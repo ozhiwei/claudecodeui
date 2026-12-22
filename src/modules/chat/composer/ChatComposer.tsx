@@ -32,6 +32,7 @@ import ComposerAttachment from '@/modules/chat/composer/ComposerAttachment';
 import AttachmentRejectionNotice from '@/modules/chat/composer/AttachmentRejectionNotice';
 import VoiceInputButton from '@/modules/chat/composer/VoiceInputButton';
 import PermissionRequestsBanner from '@/modules/chat/composer/PermissionRequestsBanner';
+import PlanUsageSummary from '@/modules/chat/composer/PlanUsageSummary';
 import TokenUsageSummary from '@/modules/chat/composer/TokenUsageSummary';
 import QueuedMessageCard from '@/modules/chat/composer/QueuedMessageCard';
 import SteeredMessageCard from '@/modules/chat/composer/SteeredMessageCard';
@@ -76,6 +77,8 @@ type ChatComposerProps = {
   modelsLoading: boolean;
   tokenBudget: Record<string, unknown> | null;
   onShowTokenUsage: () => void;
+  /** Shows the claude.ai plan usage next to the token count; Claude sessions only. */
+  showPlanUsage?: boolean;
   /** Clears the session's context; absent when the session cannot be cleared. */
   onClearContext?: () => void;
   slashCommandsCount: number;
@@ -167,6 +170,7 @@ export default function ChatComposer({
   tokenBudget,
   onClearContext,
   onShowTokenUsage,
+  showPlanUsage = false,
   slashCommandsCount,
   onToggleCommandMenu,
   hasInput,
@@ -507,6 +511,8 @@ export default function ChatComposer({
             )}
 
             <TokenUsageSummary usage={tokenBudget} onClick={onShowTokenUsage} />
+
+            {showPlanUsage && <PlanUsageSummary />}
 
             {onClearContext && (
               <PromptInputButton

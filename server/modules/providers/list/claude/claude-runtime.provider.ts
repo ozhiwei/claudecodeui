@@ -30,6 +30,7 @@ import {
   CLAUDE_ULTRACODE_EFFORT
 } from '@/modules/providers/list/claude/claude-models.provider.js';
 import { resolveClaudeCodeExecutablePath } from '@/shared/claude-cli-path.js';
+import { recordClaudeRateLimitEvent } from '@/modules/providers/list/claude/claude-plan-usage.js';
 import {
   askClaudeScratchFollowUp,
   askClaudeScratchInitial,
@@ -1685,6 +1686,10 @@ async function queryClaudeSDK(
             ws.send(steered);
           }
         }
+        continue;
+      }
+
+      if (recordClaudeRateLimitEvent(message)) {
         continue;
       }
 
