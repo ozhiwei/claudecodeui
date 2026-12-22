@@ -202,4 +202,16 @@ describe('mergeSideQuestions', () => {
       'kept: 10:01 is at or after the earliest loaded row (A, 10:00), even though C (10:04) is first in the list',
     );
   });
+
+  it('draws a collapsed card as its question row alone, but only when asked to fold', () => {
+    const folded = item({ id: 'q1', createdAt: '2026-10-26T10:03:00.000Z', collapsed: true });
+
+    const live = mergeSideQuestions([A, B, C], [folded], { foldCollapsed: true });
+    assert.deepEqual(order(live), ['a', 'b', 'side-question-q-q1', 'c']);
+    assert.equal(live[2]?.sideQuestion?.collapsed, true);
+
+    // Search and export still see the answer.
+    const full = mergeSideQuestions([A, B, C], [folded]);
+    assert.deepEqual(order(full), ['a', 'b', 'side-question-q-q1', 'side-question-a-q1', 'c']);
+  });
 });

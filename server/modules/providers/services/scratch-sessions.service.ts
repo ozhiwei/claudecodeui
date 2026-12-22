@@ -37,9 +37,6 @@ type ScratchSessionsStore = Pick<
   | 'appendFollowUp'
   | 'finishTurn'
   | 'delete'
-  | 'listSideQuestionCards'
-  | 'hideInTranscript'
-  | 'isHiddenInTranscript'
 >;
 
 type ScratchSessionsServiceDependencies = {
@@ -81,33 +78,6 @@ export function createScratchSessionsService(deps: ScratchSessionsServiceDepende
 
   function getById(id: string): ScratchSession | null {
     return store.getById(id);
-  }
-
-  /** The side-question cards the formal session's transcript shows (hidden ones left out). */
-  function listSideQuestionCards(sessionId: string): SideQuestion[] {
-    return store.listSideQuestionCards(sessionId);
-  }
-
-  /**
-   * Hides a scratch session's card from the formal session's transcript and
-   * tells every tab to drop it; the scratch session itself is kept.
-   */
-  function hideInTranscript(
-    sessionId: string,
-    id: string,
-    notify: (event: ScratchSessionEvent | SideQuestionEvent) => void = broadcastEvent,
-  ): boolean {
-    if (!store.hideInTranscript(sessionId, id)) {
-      return false;
-    }
-    notify({
-      kind: 'side_question',
-      sessionId,
-      sideQuestionId: id,
-      phase: 'dismissed',
-      timestamp: new Date().toISOString(),
-    });
-    return true;
   }
 
   function remove(
@@ -285,23 +255,19 @@ export function createScratchSessionsService(deps: ScratchSessionsServiceDepende
           timestamp: ts,
         });
 
-        // A card hidden while it was answering stays hidden: a `done` would
-        // put it back into every tab's transcript.
-        if (!store.isHiddenInTranscript(scratchSession.id)) {
-          sideQuestionMirror.status = outcome.status;
-          sideQuestionMirror.answer = outcome.answer;
-          sideQuestionMirror.error = outcome.status === 'error' ? outcome.error : null;
-          sideQuestionMirror.finishedAt = ts;
-          notify({
-            kind: 'side_question',
-            sessionId: input.sessionId,
-            sideQuestionId: scratchSession.id,
-            phase: outcome.status === 'done' ? 'done' : 'error',
-            error: outcome.status === 'error' ? outcome.error : undefined,
-            sideQuestion: sideQuestionMirror,
-            timestamp: ts,
-          });
-        }
+        sideQuestionMirror.status = outcome.status;
+        sideQuestionMirror.answer = outcome.answer;
+        sideQuestionMirror.error = outcome.status === 'error' ? outcome.error : null;
+        sideQuestionMirror.finishedAt = ts;
+        notify({
+          kind: 'side_question',
+          sessionId: input.sessionId,
+          sideQuestionId: scratchSession.id,
+          phase: outcome.status === 'done' ? 'done' : 'error',
+          error: outcome.status === 'error' ? outcome.error : undefined,
+          sideQuestion: sideQuestionMirror,
+          timestamp: ts,
+        });
       } finally {
         controllers.delete(scratchSession.id);
       }
@@ -431,8 +397,6 @@ export function createScratchSessionsService(deps: ScratchSessionsServiceDepende
     start,
     followUp,
     listForSession,
-    listSideQuestionCards,
-    hideInTranscript,
     getById,
     delete: remove,
     countRunning,

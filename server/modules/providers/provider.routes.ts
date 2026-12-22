@@ -1062,12 +1062,9 @@ router.delete(
   asyncHandler(async (req: Request, res: Response) => {
     const sessionId = parseSessionId(req.params.sessionId);
     const sideQuestionId = parseSideQuestionId(req.params.sideQuestionId);
-    // Both broadcast the `dismissed` event themselves, through the same
-    // connected-clients fan-out the `chat.side_question` handler uses. A
-    // card backed by a scratch session is only hidden from the transcript:
-    // the scratch session stays, listed in the quick panel.
-    const deleted = scratchSessionsService.hideInTranscript(sessionId, sideQuestionId)
-      || sideQuestionsService.dismiss(sessionId, sideQuestionId);
+    // `dismiss` broadcasts the `dismissed` event itself, through the same
+    // connected-clients fan-out the `chat.side_question` handler uses.
+    const deleted = sideQuestionsService.dismiss(sessionId, sideQuestionId);
     if (!deleted) {
       throw new AppError('Side question not found.', {
         code: 'SIDE_QUESTION_NOT_FOUND',
@@ -1254,12 +1251,7 @@ router.get(
     // The session's whole side-question list, on every page: side questions
     // are not part of the paged transcript, and the client wants to draw
     // every one of them regardless of which page it is looking at.
-    // Cards backed by a scratch session live in the database, the rest only
-    // in memory; both are drawn the same way.
-    const sideQuestions = [
-      ...scratchSessionsService.listSideQuestionCards(sessionId),
-      ...sideQuestionsService.listForSession(sessionId),
-    ];
+    const sideQuestions = sideQuestionsService.listForSession(sessionId);
     res.json(createApiSuccessResponse({ ...result, sideQuestions }));
   }),
 );

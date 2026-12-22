@@ -4,7 +4,10 @@
  * of the same page). The server's list is the truth once it holds a row; a
  * question asked from this tab exists locally before the server stores it,
  * so a local entry survives a history refresh that raced the ask — but only
- * while it is still running.
+ * while it is still running. A card backed by a scratch session is never in
+ * the server's list: it is meant to be seen once, so it lives in this store
+ * for as long as the page does and is gone after a reload (the scratch
+ * session itself stays, in the quick panel).
  */
 
 import { useCallback, useSyncExternalStore } from 'react';
@@ -39,7 +42,13 @@ function setList(sessionId: string, items: SideQuestion[]): void {
 function upsert(sessionId: string, item: SideQuestion): void {
   const list = getList(sessionId);
   const index = list.findIndex((existing) => existing.id === item.id);
-  const next = index === -1 ? sortByCreatedAt([...list, item]) : list.map((existing, i) => (i === index ? item : existing));
+  // A server row never carries the client-only `collapsed`; keep the user's choice.
+  const next = index === -1
+    ? sortByCreatedAt([...list, item])
+    : list.map((existing, i) => {
+      if (i !== index) return existing;
+      return existing.collapsed === undefined ? item : { ...item, collapsed: existing.collapsed };
+    });
   setList(sessionId, next);
 }
 
@@ -50,11 +59,17 @@ function upsert(sessionId: string, item: SideQuestion): void {
  * component.
  */
 export const sideQuestionStore = {
-  /** The server's row wins for every id it holds; a local-only entry is kept while it is still `running` (asked from this tab, not yet stored). */
+  /**
+   * The server's row wins for every id it holds; a local-only entry is kept
+   * while it is still `running` (asked from this tab, not yet stored), and a
+   * scratch-backed card always (the server never lists those).
+   */
   replaceForSession(sessionId: string, items: SideQuestion[]): void {
     const existing = getList(sessionId);
     const serverIds = new Set(items.map((item) => item.id));
-    const keptLocal = existing.filter((item) => !serverIds.has(item.id) && item.status === 'running');
+    const keptLocal = existing.filter(
+      (item) => !serverIds.has(item.id) && (item.status === 'running' || Boolean(item.scratchSessionId)),
+    );
     setList(sessionId, sortByCreatedAt([...items, ...keptLocal]));
   },
 
@@ -129,6 +144,14 @@ export const sideQuestionStore = {
     const next = list.slice();
     next.splice(index, 1);
     setList(sessionId, next);
+  },
+
+  /** Folds a card to one line in the live transcript, or unfolds it. */
+  setCollapsed(sessionId: string, id: string, collapsed: boolean): void {
+    const list = getList(sessionId);
+    const index = list.findIndex((item) => item.id === id);
+    if (index === -1 || Boolean(list[index].collapsed) === collapsed) return;
+    setList(sessionId, list.map((item, i) => (i === index ? { ...item, collapsed } : item)));
   },
 
   /** A session's side questions, oldest first; an unknown session reads as empty. */

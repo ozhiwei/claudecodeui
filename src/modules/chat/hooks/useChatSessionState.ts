@@ -452,6 +452,7 @@ export function useChatSessionState({
     return mergeSideQuestions(all, sideQuestions, {
       hasOlder: hasMoreMessages,
       failedText: t('sideQuestion.failed'),
+      foldCollapsed: true,
     });
   }, [storeMessages, pendingUserMessage, sideQuestions, hasMoreMessages, t]);
 

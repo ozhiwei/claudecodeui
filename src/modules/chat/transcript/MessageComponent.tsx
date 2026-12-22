@@ -16,7 +16,7 @@ import MessageModelLabel from '@/modules/chat/transcript/MessageModelLabel';
 import MessageSpeakControl from '@/modules/chat/transcript/MessageSpeakControl';
 import { useIsExportingTranscript } from '@/modules/chat/context/TranscriptRenderContext';
 import { MemoryCitations } from '@/modules/chat/transcript/MemoryCitations';
-import { useDismissSideQuestion } from '@/modules/chat/hooks/useSideQuestions';
+import { sideQuestionStore, useDismissSideQuestion } from '@/modules/chat/hooks/useSideQuestions';
 
 type MessageComponentProps = {
   message: ChatMessage;
@@ -49,6 +49,8 @@ type MessageComponentProps = {
 };
 
 const COPY_HIDDEN_TOOL_NAMES = new Set(['Bash', 'Edit', 'Write', 'ApplyPatch']);
+
+const SIDE_QUESTION_LINK_CLASS = 'font-medium text-purple-600 transition-colors hover:text-purple-700 hover:underline dark:text-purple-400 dark:hover:text-purple-300';
 
 /** Used by MessageComponent's side-question header, to dismiss the whole question/answer pair. */
 function SideQuestionDismissButton({ label, onDismiss }: { label: string; onDismiss: () => void }) {
@@ -88,6 +90,13 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
       console.error('Failed to dismiss side question:', error);
     });
   }, [dismissSideQuestion, message.sideQuestion]);
+  // A scratch-backed card is folded, never dismissed: its scratch session stays.
+  const setSideQuestionCollapsed = useCallback((collapsed: boolean) => {
+    if (!message.sideQuestion) {
+      return;
+    }
+    sideQuestionStore.setCollapsed(message.sideQuestion.sessionId, message.sideQuestion.sideQuestionId, collapsed);
+  }, [message.sideQuestion]);
   const userCopyContent = String(message.content || '');
   const formattedMessageContent = useMemo(
     () => {
@@ -161,27 +170,53 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
             </div>
             <div className="mt-1 flex items-center justify-between gap-2 text-xs text-muted-foreground">
               <span>{formattedTime}</span>
-              {!isExporting && message.sideQuestion.scratchSessionId && onOpenScratchSession && (
-                <button
-                  type="button"
-                  onClick={() => onOpenScratchSession(message.sideQuestion!.scratchSessionId!)}
-                  className="font-medium text-purple-600 transition-colors hover:text-purple-700 hover:underline dark:text-purple-400 dark:hover:text-purple-300"
-                >
-                  {t('sideQuestion.continueInScratch')}
-                </button>
+              {!isExporting && message.sideQuestion.scratchSessionId && (
+                <span className="flex items-center gap-3">
+                  {onOpenScratchSession && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenScratchSession(message.sideQuestion!.scratchSessionId!)}
+                      className={SIDE_QUESTION_LINK_CLASS}
+                    >
+                      {t('sideQuestion.continueInScratch')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSideQuestionCollapsed(true)}
+                    title={t('sideQuestion.hideHint')}
+                    className={SIDE_QUESTION_LINK_CLASS}
+                  >
+                    {t('sideQuestion.hide')}
+                  </button>
+                </span>
               )}
             </div>
+          </div>
+        ) : message.sideQuestion.collapsed ? (
+          <div className={`${railClassName} flex items-center gap-1.5 rounded-lg py-1.5 text-xs text-muted-foreground`}>
+            <Bot className="h-3.5 w-3.5 flex-shrink-0 text-purple-500 dark:text-purple-400" />
+            <span className="flex-shrink-0">{t('sideQuestion.label')}</span>
+            <span dir="auto" className="min-w-0 flex-1 truncate text-foreground/80">
+              {String(message.content || '').replace(/\s+/g, ' ')}
+            </span>
+            {!isExporting && (
+              <button
+                type="button"
+                onClick={() => setSideQuestionCollapsed(false)}
+                className={`flex-shrink-0 ${SIDE_QUESTION_LINK_CLASS}`}
+              >
+                {t('sideQuestion.show')}
+              </button>
+            )}
           </div>
         ) : (
           <div className={`${railClassName} rounded-t-lg pb-1.5 pt-2`}>
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Bot className="h-3.5 w-3.5 flex-shrink-0 text-purple-500 dark:text-purple-400" />
               <span className="min-w-0 flex-1 truncate">{t('sideQuestion.label')}</span>
-              {!isExporting && (
-                <SideQuestionDismissButton
-                  label={t(message.sideQuestion?.scratchSessionId ? 'sideQuestion.hideScratch' : 'sideQuestion.dismiss')}
-                  onDismiss={handleDismissSideQuestion}
-                />
+              {!isExporting && !message.sideQuestion.scratchSessionId && (
+                <SideQuestionDismissButton label={t('sideQuestion.dismiss')} onDismiss={handleDismissSideQuestion} />
               )}
             </div>
             <div className="mt-1.5 flex justify-end">

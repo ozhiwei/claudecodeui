@@ -235,6 +235,40 @@ describe('sideQuestionStore', () => {
     assert.deepEqual(ids('session-2'), []);
   });
 
+  it('replace keeps a finished scratch-backed card: the server never lists those, so only a reload drops it', () => {
+    sideQuestionStore.applyEvent(event({
+      sideQuestionId: 's1',
+      phase: 'done',
+      sideQuestion: row({ id: 's1', status: 'done', answer: 'A', scratchSessionId: 's1' }),
+    }));
+
+    sideQuestionStore.replaceForSession('session-1', []);
+
+    assert.deepEqual(ids('session-1'), ['s1']);
+  });
+
+  it('setCollapsed folds and unfolds a card, and a later server row keeps the fold', () => {
+    sideQuestionStore.applyEvent(event({
+      sideQuestionId: 's2',
+      phase: 'started',
+      sideQuestion: row({ id: 's2', scratchSessionId: 's2' }),
+    }));
+
+    sideQuestionStore.setCollapsed('session-1', 's2', true);
+    assert.equal(sideQuestionStore.forSession('session-1')[0]?.collapsed, true);
+
+    sideQuestionStore.applyEvent(event({
+      sideQuestionId: 's2',
+      phase: 'done',
+      sideQuestion: row({ id: 's2', status: 'done', answer: 'A', scratchSessionId: 's2' }),
+    }));
+    assert.equal(sideQuestionStore.forSession('session-1')[0]?.collapsed, true);
+    assert.equal(sideQuestionStore.forSession('session-1')[0]?.answer, 'A');
+
+    sideQuestionStore.setCollapsed('session-1', 's2', false);
+    assert.equal(sideQuestionStore.forSession('session-1')[0]?.collapsed, false);
+  });
+
   it('subscribe hears every change until it unsubscribes', () => {
     const listener = vi.fn();
     const unsubscribe = sideQuestionStore.subscribe(listener);

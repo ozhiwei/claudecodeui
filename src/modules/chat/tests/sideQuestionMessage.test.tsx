@@ -171,3 +171,31 @@ test('the dismiss control asks the server to delete the side question', async ()
     assert.match(String(deletes[0]?.[0]), /\/api\/providers\/sessions\/session-7\/side-questions\/sq-1$/);
   });
 });
+
+test('a scratch-backed card has no dismiss control; Hide under the answer folds it and Show unfolds it', async () => {
+  const { sideQuestionStore } = await import('@/modules/chat/hooks/useSideQuestions');
+  sideQuestionStore.applyEvent({
+    kind: 'side_question',
+    sessionId: SESSION_ID,
+    sideQuestionId: SIDE_QUESTION_ID,
+    phase: 'done',
+    timestamp: TIMESTAMP,
+    sideQuestion: {
+      id: SIDE_QUESTION_ID, sessionId: SESSION_ID, question: 'what does this flag do?', answer: 'It skips the cache.',
+      status: 'done', error: null, model: null, createdAt: TIMESTAMP, finishedAt: TIMESTAMP, scratchSessionId: SIDE_QUESTION_ID,
+    },
+  });
+  const scratch = { sideQuestionId: SIDE_QUESTION_ID, sessionId: SESSION_ID, status: 'done' as const, scratchSessionId: SIDE_QUESTION_ID };
+
+  const { unmount } = renderRows([question('done', { sideQuestion: scratch }), answer('done', 'It skips the cache.', { sideQuestion: scratch })]);
+  assert.ok(screen.queryByRole('button', { name: 'Dismiss' }) === null, 'no dismiss control on a scratch-backed card');
+  fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
+  assert.equal(sideQuestionStore.forSession(SESSION_ID)[0]?.collapsed, true);
+  unmount();
+
+  renderRows([question('done', { sideQuestion: { ...scratch, collapsed: true } })]);
+  assert.ok(screen.queryByText('It skips the cache.') === null, 'the folded card shows no answer');
+  fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+  assert.equal(sideQuestionStore.forSession(SESSION_ID)[0]?.collapsed, false);
+  sideQuestionStore.remove(SESSION_ID, SIDE_QUESTION_ID);
+});

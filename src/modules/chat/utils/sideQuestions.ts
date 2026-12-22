@@ -15,6 +15,11 @@ export type MergeSideQuestionsOptions = {
   hasOlder?: boolean;
   /** Shown in italics for an `error` item with no `error` text; English default. */
   failedText?: string;
+  /**
+   * Draw a collapsed card as its question row alone. Only the live view
+   * folds; search and export want the answer even when the card is folded.
+   */
+  foldCollapsed?: boolean;
 };
 
 const DEFAULT_FAILED_TEXT = 'The side question failed.';
@@ -35,12 +40,14 @@ function buildAnswerContent(item: SideQuestion, failedText: string): string {
   return `${prefix}_${message}_`;
 }
 
-function buildPair(item: SideQuestion, failedText: string): [ChatMessage, ChatMessage] {
+function buildPair(item: SideQuestion, failedText: string, foldCollapsed: boolean): ChatMessage[] {
+  const collapsed = foldCollapsed && Boolean(item.collapsed);
   const sideQuestion = {
     sideQuestionId: item.id,
     sessionId: item.sessionId,
     status: item.status,
     ...(item.scratchSessionId ? { scratchSessionId: item.scratchSessionId } : {}),
+    ...(collapsed ? { collapsed: true } : {}),
   };
   const question: ChatMessage = {
     id: `side-question-q-${item.id}`,
@@ -49,6 +56,7 @@ function buildPair(item: SideQuestion, failedText: string): [ChatMessage, ChatMe
     timestamp: item.createdAt,
     sideQuestion,
   };
+  if (collapsed) return [question];
   const answer: ChatMessage = {
     id: `side-question-a-${item.id}`,
     type: 'assistant',
@@ -66,7 +74,7 @@ function buildPair(item: SideQuestion, failedText: string): [ChatMessage, ChatMe
  * timestamp cannot be read rather than stopping in front of them. No such row
  * means the pair goes at the very start.
  */
-function insertPair(messages: ChatMessage[], pair: [ChatMessage, ChatMessage], targetTime: number): ChatMessage[] {
+function insertPair(messages: ChatMessage[], pair: ChatMessage[], targetTime: number): ChatMessage[] {
   let insertIndex = 0;
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const time = readableTime(messages[i].timestamp);
@@ -88,7 +96,7 @@ export function mergeSideQuestions(
 ): ChatMessage[] {
   if (items.length === 0) return messages;
 
-  const { hasOlder = false, failedText = DEFAULT_FAILED_TEXT } = options;
+  const { hasOlder = false, failedText = DEFAULT_FAILED_TEXT, foldCollapsed = false } = options;
 
   const sortedItems = [...items].sort(
     (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
@@ -121,7 +129,7 @@ export function mergeSideQuestions(
 
   let result = messages;
   for (const item of filteredItems) {
-    const pair = buildPair(item, failedText);
+    const pair = buildPair(item, failedText, foldCollapsed);
     result = insertPair(result, pair, new Date(item.createdAt).getTime());
   }
   return result;

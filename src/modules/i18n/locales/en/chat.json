@@ -285,7 +285,9 @@
     "failed": "The side question failed.",
     "dismiss": "Dismiss",
     "continueInScratch": "Continue in scratch",
-    "hideScratch": "Hide (still in the quick panel's Scratch tab)",
+    "hide": "Hide",
+    "hideHint": "Fold this card; it is gone after a reload. The scratch session stays in the quick panel's Scratch tab.",
+    "show": "Show",
     "unsupported": "This provider cannot answer side questions.",
     "noSession": "Side questions need an existing chat; this one has not started yet."
   },

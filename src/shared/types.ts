@@ -441,6 +441,8 @@ export type ChatMessage = {
     sessionId: string;
     status: SideQuestionStatus;
     scratchSessionId?: string;
+    /** The question row stands alone, folded to one line; no answer row follows it. */
+    collapsed?: boolean;
   };
   [key: string]: unknown;
 };
@@ -543,6 +545,8 @@ export type SideQuestion = {
   finishedAt: string | null;
   /** Present when this side question is backed by a persisted scratch session. */
   scratchSessionId?: string;
+  /** Client-only: the card is folded to one line in the live transcript. Never sent by the server. */
+  collapsed?: boolean;
 };
 
 /** One `side_question` chat socket event broadcast to every connected chat client as a side question's fork progresses, so another tab or a reconnected one sees it too. */
