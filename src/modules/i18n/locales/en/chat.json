@@ -444,6 +444,8 @@
   "misc": {
     "planUsageTitle": "Claude plan usage, updated {{time}}",
     "planUsageWindow": "{{window}}: {{percent}}% used, resets {{reset}}",
+    "agyPlanUsageTitle": "Antigravity plan usage, updated {{time}}",
+    "planUsageWindowDisabled": "{{window}}: does not apply now",
     "planUsageRejected": "Plan limit reached",
     "planUsageWindowNames": {
       "five_hour": "5-hour window",

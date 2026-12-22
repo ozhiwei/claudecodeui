@@ -36,6 +36,7 @@ import {
   askAgyScratchInitial,
   askAgySideQuestion,
 } from './agy-side-question.provider.js';
+import { refreshAgyPlanUsage } from './agy-plan-usage.js';
 import { createAgyTurnBuffer, mapAgyToolCall } from './agy-sessions.provider.js';
 import type { AgyTurnBuffer } from './agy-sessions.provider.js';
 
@@ -381,6 +382,8 @@ async function runAgy(
     // A connection whose setup failed holds no usable session; start clean next time.
     if (connection && !connection.acpSessionId) closeConnection(connection);
   } finally {
+    // A turn spends quota; read it again for the composer.
+    void refreshAgyPlanUsage();
     if (connection && connection.turn === turn) {
       connection.turn = null;
       if (connection.client.alive) scheduleIdleClose(connection);

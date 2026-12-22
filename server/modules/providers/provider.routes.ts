@@ -11,6 +11,7 @@ import { providerRuntimeService } from '@/modules/providers/services/provider-ru
 import { providerTokenUsageService } from '@/modules/providers/services/provider-token-usage.service.js';
 import { scratchSessionsService } from '@/modules/providers/services/scratch-sessions.service.js';
 import { providerSkillsService } from '@/modules/providers/services/skills.service.js';
+import { getAgyPlanUsage } from '@/modules/providers/list/agy/agy-plan-usage.js';
 import { getClaudePlanUsage } from '@/modules/providers/list/claude/claude-plan-usage.js';
 import { sessionConversationsSearchService } from '@/modules/providers/services/session-conversations-search.service.js';
 import { sideQuestionsService } from '@/modules/providers/services/side-questions.service.js';
@@ -660,6 +661,14 @@ router.get(
   (_req: Request, res: Response) => {
     res.json(createApiSuccessResponse(getClaudePlanUsage()));
   },
+);
+
+/** The Antigravity subscription quota per model group, read with `agy usage`; null when agy cannot report it. */
+router.get(
+  '/agy/plan-usage',
+  asyncHandler(async (_req: Request, res: Response) => {
+    res.json(createApiSuccessResponse(await getAgyPlanUsage()));
+  }),
 );
 
 router.get(

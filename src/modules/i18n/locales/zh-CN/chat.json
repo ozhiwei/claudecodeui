@@ -453,6 +453,8 @@
   "misc": {
     "planUsageTitle": "Claude 订阅额度，{{time}} 更新",
     "planUsageWindow": "{{window}}：已用 {{percent}}%，{{reset}} 重置",
+    "agyPlanUsageTitle": "Antigravity 订阅额度，{{time}} 更新",
+    "planUsageWindowDisabled": "{{window}}：当前不适用",
     "planUsageRejected": "已达订阅额度上限",
     "planUsageWindowNames": {
       "five_hour": "5 小时窗口",

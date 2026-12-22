@@ -4,12 +4,21 @@ import { useTranslation } from 'react-i18next';
 
 import { authenticatedFetch } from '@/shared/api';
 
-type PlanUsageWindow = { utilization: number; resetsAt: number | null };
-type PlanUsage = {
-  status: string | null;
-  windows: Record<string, PlanUsageWindow>;
-  updatedAt: number;
+type PlanUsageWindow = {
+  utilization: number;
+  resetsAt: number | null;
+  /** agy only: the window does not apply right now. */
+  disabled?: boolean;
+  /** agy only: its own sentence about the window. */
+  description?: string | null;
 };
+type Windows = Record<string, PlanUsageWindow>;
+/** GET /api/providers/claude/plan-usage */
+type ClaudePlanUsage = { status: string | null; windows: Windows; updatedAt: number };
+/** GET /api/providers/agy/plan-usage */
+type AgyPlanUsage = { groups: { key: string; name: string; windows: Windows }[]; updatedAt: number };
+
+export type PlanUsageProvider = 'claude' | 'agy';
 
 const REFRESH_MS = 30_000;
 const SHORT_NAMES: Record<string, string> = { five_hour: '5h', seven_day: '7d' };
@@ -19,20 +28,31 @@ const percentOf = (w: PlanUsageWindow) => Math.round(w.utilization * 100);
 const formatTime = (ms: number) =>
   new Date(ms).toLocaleString(undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
+/** agy's default model is a Gemini one; every other model shares the Claude-and-GPT group. */
+const agyGroupKey = (model: string | undefined) => ((model || 'gemini').startsWith('gemini') ? 'gemini' : '3p');
+
+type Props = {
+  provider: PlanUsageProvider;
+  /** agy: picks the model group whose quota the chip shows. */
+  model?: string;
+};
+
 /**
- * Rendered by chat's ChatComposer for Claude sessions: the claude.ai plan's
- * 5-hour and 7-day usage, as the latest Claude reply on this server reported
- * it. Hidden until there is a reading.
+ * Rendered by chat's ChatComposer for Claude and agy sessions: the
+ * subscription's 5-hour and 7-day (weekly) usage. Claude's comes from the
+ * latest Claude reply on this server; agy's from `agy usage`, for the group of
+ * the selected model, with the other groups in the tooltip. Hidden until there
+ * is a reading.
  */
-function PlanUsageSummary() {
+function PlanUsageSummary({ provider, model }: Props) {
   const { t } = useTranslation();
-  const [usage, setUsage] = useState<PlanUsage | null>(null);
+  const [usage, setUsage] = useState<ClaudePlanUsage | AgyPlanUsage | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       try {
-        const res = await authenticatedFetch('/api/providers/claude/plan-usage');
+        const res = await authenticatedFetch(`/api/providers/${provider}/plan-usage`);
         const body = await res.json();
         if (!cancelled && res.ok) {
           setUsage(body?.data ?? null);
@@ -47,31 +67,49 @@ function PlanUsageSummary() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, []);
+  }, [provider]);
 
-  const shown = ORDER.filter((name) => usage?.windows[name]);
-  if (!usage || shown.length === 0) {
+  if (!usage) {
     return null;
   }
 
-  const rejected = usage.status === 'rejected';
-  const peak = Math.max(...shown.map((name) => usage.windows[name].utilization));
+  const groups = 'groups' in usage ? usage.groups : null;
+  const group = groups ? groups.find((g) => g.key === agyGroupKey(model)) ?? groups[0] : null;
+  const windows = group ? group.windows : (usage as ClaudePlanUsage).windows;
+  const rejected = !groups && (usage as ClaudePlanUsage).status === 'rejected';
+
+  const shown = ORDER.filter((name) => windows?.[name]);
+  if (shown.length === 0) {
+    return null;
+  }
+
+  const live = shown.filter((name) => !windows[name].disabled);
+  const peak = Math.max(0, ...live.map((name) => windows[name].utilization));
   const tone = rejected || peak >= 0.95
     ? 'text-red-500'
     : peak >= 0.8
       ? 'text-amber-500'
       : 'text-foreground';
 
+  const windowLines = (entries: Windows, withDescription: boolean) =>
+    Object.entries(entries).flatMap(([name, w]) => {
+      const label = t(`chat:misc.planUsageWindowNames.${name}`, { defaultValue: name });
+      const line = w.disabled
+        ? t('chat:misc.planUsageWindowDisabled', { window: label })
+        : t('chat:misc.planUsageWindow', {
+          window: label,
+          percent: percentOf(w),
+          reset: w.resetsAt ? formatTime(w.resetsAt * 1000) : '-',
+        });
+      return withDescription && w.description ? [line, `  ${w.description}`] : [line];
+    });
+
   const title = [
-    t('chat:misc.planUsageTitle', { time: formatTime(usage.updatedAt) }),
+    t(groups ? 'chat:misc.agyPlanUsageTitle' : 'chat:misc.planUsageTitle', { time: formatTime(usage.updatedAt) }),
     ...(rejected ? [t('chat:misc.planUsageRejected')] : []),
-    ...Object.entries(usage.windows).map(([name, w]) =>
-      t('chat:misc.planUsageWindow', {
-        window: t(`chat:misc.planUsageWindowNames.${name}`, { defaultValue: name }),
-        percent: percentOf(w),
-        reset: w.resetsAt ? formatTime(w.resetsAt * 1000) : '-',
-      }),
-    ),
+    ...(groups
+      ? groups.flatMap((g) => ['', g.name, ...windowLines(g.windows, g === group)])
+      : windowLines(windows, false)),
   ].join('\n');
 
   return (
@@ -84,7 +122,9 @@ function PlanUsageSummary() {
       {shown.map((name) => (
         <span key={name}>
           <span className="text-muted-foreground/70">{SHORT_NAMES[name]} </span>
-          <span className={`font-medium ${tone}`}>{percentOf(usage.windows[name])}%</span>
+          <span className={`font-medium ${tone}`}>
+            {windows[name].disabled ? '–' : `${percentOf(windows[name])}%`}
+          </span>
         </span>
       ))}
     </span>
