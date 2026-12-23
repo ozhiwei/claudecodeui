@@ -662,3 +662,18 @@ test('collapsible search bar toggles open and clears search on close', () => {
   assert.equal(result.current.isSearchOpen, false);
   assert.equal(result.current.searchFilter, '');
 });
+
+test('picking any mode tab inside a project leaves the project and drops its search', () => {
+  const { result } = renderController();
+
+  for (const mode of ['projects', 'conversations'] as const) {
+    act(() => result.current.setSearchMode('projects'));
+    act(() => result.current.enterProject('project-1'));
+    act(() => result.current.setSearchFilter('dark'));
+    assert.equal(result.current.activeProject?.projectId, 'project-1');
+
+    act(() => result.current.setSearchMode(mode));
+    assert.equal(result.current.activeProject, null);
+    assert.equal(result.current.searchFilter, '');
+  }
+});

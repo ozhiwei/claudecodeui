@@ -269,3 +269,17 @@ test('drilled-in header places multi-select and new-session buttons beside back,
   fireEvent.click(cancelButtons[0]);
   assert.equal(onCancelSessionSelection.mock.calls.length, 1);
 });
+
+test('mode tabs stay above the project row inside a project', () => {
+  const onSearchModeChange = vi.fn();
+  render(React.createElement(SidebarContent, makeContentProps({ activeProject: PROJECT_ALPHA, onSearchModeChange })));
+
+  // Desktop and mobile headers each get a strip and a project row.
+  const backButtons = screen.getAllByLabelText('Back to projects');
+  const projectTabs = screen.getAllByRole('button', { name: 'search.modeProjects' });
+  assert.equal(backButtons.length, 2);
+  assert.ok(projectTabs[0].compareDocumentPosition(backButtons[0]) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  fireEvent.click(projectTabs[0]);
+  assert.deepEqual(onSearchModeChange.mock.calls[0], ['projects']);
+});

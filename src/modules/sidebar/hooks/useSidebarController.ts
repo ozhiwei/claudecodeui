@@ -1296,13 +1296,15 @@ export function useSidebarController({
 
   // Wrapped rather than reset from an effect: leaving the Projects tab hides the
   // ticked rows, and a selection left behind would come back with the tab.
+  // The tabs stay on screen inside a project, so picking any of them (Projects
+  // included) also leaves the project.
   const changeSearchMode = useCallback((mode: SidebarSearchMode) => {
     setSessionSelection(null);
     setSearchMode(mode);
-    if (mode !== 'projects') {
-      setActiveProjectId(null);
+    if (activeProjectId !== null) {
+      exitProject();
     }
-  }, []);
+  }, [activeProjectId, exitProject]);
 
   return {
     isSidebarCollapsed,

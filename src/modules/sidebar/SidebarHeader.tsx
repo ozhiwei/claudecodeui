@@ -60,7 +60,7 @@ function LogoBlock({ t }: { t: TFunction }) {
   );
 }
 
-/** Rendered by SidebarContent at the top of the panel for actions, mode tabs / project back bar, and the collapsible search box. */
+/** Rendered by SidebarContent at the top of the panel for actions, mode tabs, the project back bar inside a project, and the collapsible search box. */
 export default function SidebarHeader({
   isPWA,
   isMobile,
@@ -224,7 +224,16 @@ export default function SidebarHeader({
 
         {(activeProject || showSearchTools) && (
           <div className="mt-2.5 space-y-2">
-            {activeProject ? (
+            {showSearchTools && (
+              <SidebarModeTabs
+                searchMode={searchMode}
+                onSearchModeChange={onSearchModeChange}
+                runningSessionsCount={runningSessionsCount}
+                t={t}
+              />
+            )}
+
+            {activeProject && (
               <div className="flex items-center gap-1.5">
                 <Button
                   variant="ghost"
@@ -292,15 +301,6 @@ export default function SidebarHeader({
                   )}
                 </div>
               </div>
-            ) : (
-              showSearchTools && (
-                <SidebarModeTabs
-                  searchMode={searchMode}
-                  onSearchModeChange={onSearchModeChange}
-                  runningSessionsCount={runningSessionsCount}
-                  t={t}
-                />
-              )
             )}
 
             {isSearchOpen && showSearchTools && (
@@ -397,7 +397,16 @@ export default function SidebarHeader({
 
         {(activeProject || showSearchTools) && (
           <div className="mt-2.5 space-y-2">
-            {activeProject ? (
+            {showSearchTools && (
+              <SidebarModeTabs
+                searchMode={searchMode}
+                onSearchModeChange={onSearchModeChange}
+                runningSessionsCount={runningSessionsCount}
+                t={t}
+              />
+            )}
+
+            {activeProject && (
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -461,15 +470,6 @@ export default function SidebarHeader({
                   )}
                 </div>
               </div>
-            ) : (
-              showSearchTools && (
-                <SidebarModeTabs
-                  searchMode={searchMode}
-                  onSearchModeChange={onSearchModeChange}
-                  runningSessionsCount={runningSessionsCount}
-                  t={t}
-                />
-              )
             )}
 
             {isSearchOpen && showSearchTools && (
